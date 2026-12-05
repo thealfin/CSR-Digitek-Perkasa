@@ -1,0 +1,81 @@
+import { ValidationError } from '../../../domain/ports/CsrPorts'
+import type { HandoverProofFileInput } from '../../../domain/services/SubmissionWorkflowService'
+import { getContainer, toHttpError } from '../../../utils/container'
+
+const ALLOWED_FILE_FIELDS = new Set(['proof', 'handoverProof', 'files', 'file'])
+
+function inferMimeType(filename: string, provided?: string): string {
+  if (provided && provided !== 'application/octet-stream') return provided
+  const lower = filename.toLowerCase()
+  if (lower.endsWith('.pdf')) return 'application/pdf'
+  if (lower.endsWith('.docx')) {
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  }
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg'
+  if (lower.endsWith('.png')) return 'image/png'
+  if (lower.endsWith('.webp')) return 'image/webp'
+  return provided || 'application/octet-stream'
+}
+
+export default defineEventHandler(async (event) => {
+  try {
+    const { authService, submissionWorkflowService } = await getContainer()
+    const user = await authService.requireSession(event)
+
+    const id = getRouterParam(event, 'id')
+    if (!id) {
+      throw new ValidationError('ID pengajuan tidak ditemukan.')
+    }
+
+    const parts = await readMultipartFormData(event)
+    if (!parts || parts.length === 0) {
+      throw new ValidationError('Berkas bukti penyerahan bantuan wajib diunggah.')
+    }
+
+    const files: HandoverProofFileInput[] = []
+    let note: string | null = null
+
+    for (const part of parts) {
+      if (!part.name) continue
+      if (part.filename && part.data && part.data.byteLength > 0 && ALLOWED_FILE_FIELDS.has(part.name)) {
+        files.push({
+          buffer: Buffer.from(part.data),
+          originalFilename: part.filename,
+          mimeType: inferMimeType(part.filename, part.type),
+        })
+      } else if (!part.filename && part.name === 'note') {
+        const parsed = part.data.toString('utf8').trim()
+        if (parsed) note = parsed
+      }
+    }
+
+    const submission = await submissionWorkflowService.submitHandoverProof(
+      user,
+      id,
+      files,
+      note,
+    )
+
+    return { submission }
+  } catch (err) {
+    try {
+      toHttpError(err)
+    } catch (mapped: unknown) {
+      const httpErr = mapped as {
+        statusCode?: number
+        statusMessage?: string
+        message?: string
+        data?: unknown
+      }
+      if (httpErr?.statusCode) {
+        throw createError({
+          statusCode: httpErr.statusCode,
+          statusMessage: httpErr.statusMessage || httpErr.message || 'Error',
+          message: httpErr.message || httpErr.statusMessage || 'Error',
+          data: httpErr.data,
+        })
+      }
+      throw mapped
+    }
+  }
+})

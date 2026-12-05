@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+
+# Nuxt build & generated artifacts
+.nuxt/
+.output/
+.nitro/
+.cache/
+dist/
+coverage/
+
+# Environment variables & secrets (NEVER commit real credentials)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local SQLite database files (WAL / SHM / main DB)
+database/*.sqlite
+database/*.sqlite*
+data/*.sqlite
+data/*.sqlite*
+*.db
+*.db-*
+
+# Uploaded & seeded storage files (contains UU PDP private documents)
+storage/
+
+# Generated Archify diagrams & build artifacts
+.archify/
+
+# Editor & IDE configs
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Logs & OS files
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db

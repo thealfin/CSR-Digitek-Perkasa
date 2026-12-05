@@ -1,0 +1,169 @@
+import type { CsrCategoryCode, RecordPublishStatus } from '../../../../shared/types/csr'
+import { buildMediaSlugPath } from '../../../../shared/utils/mediaSlug'
+import { ValidationError } from '../../../domain/ports/CsrPorts'
+import { getContainer, toHttpError } from '../../../utils/container'
+
+const CATEGORIES_WITH_DOC_URL = new Set<CsrCategoryCode>([
+  'SARPRAS_ASSET',
+  'MEAL_SCHEDULE',
+  'QURBAN_ANIMAL',
+])
+
+const BASE_RECORD_KEYS = new Set([
+  'categoryCode',
+  'title',
+  'description',
+  'region',
+  'year',
+  'status',
+  'totalBeneficiaries',
+  'coverImageUrl',
+  'detail',
+  'photo',
+  'coverImage',
+  'documentation',
+])
+
+function inferMimeType(filename: string, provided?: string): string {
+  if (provided && provided !== 'application/octet-stream') return provided
+  const lower = filename.toLowerCase()
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg'
+  if (lower.endsWith('.png')) return 'image/png'
+  if (lower.endsWith('.webp')) return 'image/webp'
+  if (lower.endsWith('.pdf')) return 'application/pdf'
+  return provided || 'application/octet-stream'
+}
+
+function normalizeDetail(raw: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = { ...raw }
+  if (typeof result.isVerified === 'string') {
+    result.isVerified = result.isVerified.toLowerCase() === 'true' || result.isVerified === '1'
+  }
+  return result
+}
+
+export default defineEventHandler(async (event) => {
+  try {
+    const { authService, adminService } = await getContainer()
+    const admin = await authService.requireAdmin(event)
+
+    const contentType = getRequestHeader(event, 'content-type') || ''
+    const rawFields: Record<string, unknown> = {}
+    let photoFile: { buffer: Buffer; originalFilename: string; mimeType: string } | null = null
+
+    if (contentType.includes('multipart/form-data')) {
+      const parts = await readMultipartFormData(event)
+      if (!parts || parts.length === 0) {
+        throw new ValidationError('Form data program CSR tidak boleh kosong.')
+      }
+      for (const part of parts) {
+        if (!part.name) continue
+        if (
+          (part.name === 'photo' || part.name === 'coverImage' || part.name === 'documentation') &&
+          part.filename &&
+          part.data &&
+          part.data.byteLength > 0
+        ) {
+          photoFile = {
+            buffer: Buffer.from(part.data),
+            originalFilename: part.filename,
+            mimeType: inferMimeType(part.filename, part.type),
+          }
+        } else if (!part.filename) {
+          rawFields[part.name] = part.data.toString('utf8')
+        }
+      }
+    } else {
+      const body = await readBody<Record<string, unknown> | null>(event)
+      if (!body || typeof body !== 'object') {
+        throw new ValidationError('Body data program CSR tidak valid.')
+      }
+      Object.assign(rawFields, body)
+    }
+
+    let detail: Record<string, unknown> = {}
+    if (rawFields.detail && typeof rawFields.detail === 'object' && !Array.isArray(rawFields.detail)) {
+      detail = normalizeDetail(rawFields.detail as Record<string, unknown>)
+    } else if (typeof rawFields.detail === 'string' && rawFields.detail.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(rawFields.detail)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          detail = normalizeDetail(parsed as Record<string, unknown>)
+        }
+      } catch {
+        throw new ValidationError('Format JSON detail kategori CSR tidak valid.')
+      }
+    } else {
+      // Fallback: collect non-base fields into detail object
+      const collected: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(rawFields)) {
+        if (!BASE_RECORD_KEYS.has(k)) {
+          collected[k] = v
+        }
+      }
+      detail = normalizeDetail(collected)
+    }
+
+    const categoryCode = String(rawFields.categoryCode || '') as CsrCategoryCode
+    const status = (
+      typeof rawFields.status === 'string' && rawFields.status.trim()
+        ? rawFields.status.trim().toUpperCase()
+        : 'DRAFT'
+    ) as RecordPublishStatus
+
+    const coverImageUrl =
+      typeof rawFields.coverImageUrl === 'string' && rawFields.coverImageUrl.trim()
+        ? rawFields.coverImageUrl.trim()
+        : null
+
+    let record = await adminService.createRecord(admin, {
+      categoryCode,
+      title: String(rawFields.title || ''),
+      description: String(rawFields.description || ''),
+      region: String(rawFields.region || ''),
+      year:
+        rawFields.year !== undefined && rawFields.year !== ''
+          ? Number(rawFields.year)
+          : new Date().getFullYear(),
+      status,
+      totalBeneficiaries:
+        rawFields.totalBeneficiaries !== undefined && rawFields.totalBeneficiaries !== ''
+          ? Number(rawFields.totalBeneficiaries)
+          : 1,
+      coverImageUrl,
+      detail,
+    })
+
+    if (photoFile) {
+      const attachment = await adminService.uploadPublicRecordPhoto(admin, record.id, photoFile)
+      const photoUrl = buildMediaSlugPath(attachment.id, attachment.createdAt)
+
+      const updatedDetail = CATEGORIES_WITH_DOC_URL.has(record.categoryCode)
+        ? { ...record.detail, documentationUrl: photoUrl }
+        : undefined
+
+      await adminService.updateRecord(admin, record.id, {
+        coverImageUrl: photoUrl,
+        ...(updatedDetail ? { detail: updatedDetail } : {}),
+      })
+      record = await adminService.getRecordById(admin, record.id)
+    }
+
+    return { record }
+  } catch (err) {
+    try {
+      toHttpError(err)
+    } catch (mapped: unknown) {
+      const httpErr = mapped as { statusCode?: number; statusMessage?: string; message?: string; data?: unknown }
+      if (httpErr?.statusCode) {
+        throw createError({
+          statusCode: httpErr.statusCode,
+          statusMessage: httpErr.statusMessage || httpErr.message || 'Error',
+          message: httpErr.message || httpErr.statusMessage || 'Error',
+          data: httpErr.data,
+        })
+      }
+      throw mapped
+    }
+  }
+})

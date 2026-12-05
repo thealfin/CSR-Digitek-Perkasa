@@ -1,0 +1,32 @@
+{
+  "name": "Portal Pengajuan CSR — PT. Digital Teknologi Perkasa",
+  "short_name": "CSR Digitek",
+  "description": "Aplikasi pengajuan dan pemantauan bantuan CSR PT. Digital Teknologi Perkasa bagi pemohon terdaftar.",
+  "lang": "id-ID",
+  "start_url": "/pengajuan",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0284C7",
+  "background_color": "#FAFAFA",
+  "icons": [
+    {
+      "src": "/icons/pwa-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/pwa-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/images/digitek-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
