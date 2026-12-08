@@ -36,8 +36,6 @@ useSeoMeta({
   ogTitle: 'Program CSR & Laporan Penyaluran — PT. Digital Teknologi Perkasa',
   ogDescription:
     'Data penyaluran CSR terverifikasi yang dibiayai penuh dari anggaran internal PT. Digital Teknologi Perkasa. Dapat disaring per kategori, wilayah, tahun, dan diunduh dalam format CSV.',
-  ogImage: 'https://csr.digitalteknologiperkasa.com/images/digitek.webp',
-  ogType: 'website',
 })
 
 interface ProgramCsrCheckpoint {

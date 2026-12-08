@@ -1,5 +1,10 @@
 import tailwindcss from '@tailwindcss/vite'
 
+const defaultSiteUrl = (
+  process.env.NUXT_PUBLIC_SITE_URL || 'https://csr-digitekperkasa.vercel.app'
+).replace(/\/+$/, '')
+const defaultOgImageUrl = `${defaultSiteUrl}/images/og-digitek-csr.png`
+
 export default defineNuxtConfig({
   future: {
     compatibilityVersion: 4,
@@ -37,7 +42,7 @@ export default defineNuxtConfig({
         {
           name: 'description',
           content:
-            'Portal resmi transparansi penyaluran program Corporate Social Responsibility (CSR) dan pengajuan bantuan masyarakat oleh PT. Digital Teknologi Perkasa.',
+            'Laporan resmi penyaluran 6 program CSR internal PT. Digital Teknologi Perkasa dan layanan pengajuan bantuan masyarakat bebas biaya.',
         },
         { name: 'theme-color', content: '#0D1630' },
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
@@ -47,15 +52,23 @@ export default defineNuxtConfig({
         { property: 'og:site_name', content: 'CSR Digitek Perkasa' },
         {
           property: 'og:title',
-          content: 'CSR Digitek Perkasa — Portal Transparansi & Pengajuan CSR | PT. Digital Teknologi Perkasa',
+          content: 'CSR Digitek Perkasa — Portal Transparansi & Pengajuan CSR',
         },
         {
           property: 'og:description',
           content:
-            'Papan informasi transparansi 6 kategori program CSR (Subsidi Pengajar, Beasiswa Mahasiswa, Aset Sarpras, Jadwal Nasi Kotak, Hewan Qurban, Kontribusi LAZIS) dan portal pengajuan bantuan masyarakat PT. Digital Teknologi Perkasa.',
+            'Laporan resmi penyaluran 6 program CSR internal PT. Digital Teknologi Perkasa dan layanan pengajuan bantuan masyarakat bebas biaya.',
         },
-        { property: 'og:url', content: 'https://csr.digitalteknologiperkasa.com' },
-        { property: 'og:image', content: 'https://csr.digitalteknologiperkasa.com/images/digitek.webp' },
+        { property: 'og:url', content: defaultSiteUrl },
+        { property: 'og:image', content: defaultOgImageUrl },
+        { property: 'og:image:secure_url', content: defaultOgImageUrl },
+        { property: 'og:image:type', content: 'image/png' },
+        { property: 'og:image:width', content: '1200' },
+        { property: 'og:image:height', content: '630' },
+        {
+          property: 'og:image:alt',
+          content: 'Logo PT. Digital Teknologi Perkasa — Portal CSR Digitek Perkasa',
+        },
         { name: 'twitter:card', content: 'summary_large_image' },
         {
           name: 'twitter:title',
@@ -64,13 +77,15 @@ export default defineNuxtConfig({
         {
           name: 'twitter:description',
           content:
-            'Transparansi penyaluran dana CSR langsung dan portal pengajuan bantuan terstruktur PT. Digital Teknologi Perkasa.',
+            'Laporan resmi penyaluran 6 program CSR internal PT. Digital Teknologi Perkasa dan layanan pengajuan bantuan masyarakat bebas biaya.',
         },
+        { name: 'twitter:image', content: defaultOgImageUrl },
       ],
       link: [
         { rel: 'icon', type: 'image/webp', href: '/images/digitek.webp' },
+        { rel: 'image_src', href: defaultOgImageUrl },
         { rel: 'manifest', href: '/manifest.webmanifest' },
-        { rel: 'apple-touch-icon', href: '/icons/pwa-192.png' },
+        { rel: 'apple-touch-icon', href: '/images/digitek.webp' },
         { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
         { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },
         {
@@ -94,7 +109,7 @@ export default defineNuxtConfig({
     public: {
       siteName: 'CSR Digitek Perkasa',
       companyName: 'PT. Digital Teknologi Perkasa',
-      siteUrl: process.env.NUXT_PUBLIC_SITE_URL || 'https://csr.digitalteknologiperkasa.com',
+      siteUrl: defaultSiteUrl,
     },
   },
 })

@@ -14,8 +14,6 @@ useSeoMeta({
   ogTitle: 'Tata Kelola & Prosedur Pengajuan CSR — PT. Digital Teknologi Perkasa',
   ogDescription:
     'Standar verifikasi, perlindungan privasi penerima, kewajiban bukti serah terima, serta alur pengajuan bantuan CSR tanpa biaya pengurusan.',
-  ogImage: 'https://csr.digitalteknologiperkasa.com/images/digitek.webp',
-  ogType: 'website',
 })
 
 const { restoreScrollCheckpoint } = useScrollCheckpoint(() => '/tata-kelola')

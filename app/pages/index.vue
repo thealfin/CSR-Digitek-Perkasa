@@ -31,12 +31,10 @@ import { usePublicCsrStore } from '~/stores/publicCsr'
 useSeoMeta({
   title: 'CSR Digitek Perkasa — Laporan Penyaluran & Pengajuan Bantuan | PT. Digital Teknologi Perkasa',
   description:
-    'Laporan resmi penyaluran dana CSR internal PT. Digital Teknologi Perkasa beserta layanan pengajuan bantuan langsung untuk pendidikan, rumah ibadah, dan masyarakat.',
+    'Laporan resmi penyaluran 6 program CSR internal PT. Digital Teknologi Perkasa dan layanan pengajuan bantuan masyarakat bebas biaya.',
   ogTitle: 'CSR Digitek Perkasa — Laporan Penyaluran & Pengajuan Bantuan',
   ogDescription:
-    'Data penyaluran CSR PT. Digital Teknologi Perkasa: Subsidi Tenaga Pengajar, Beasiswa Mahasiswa, Sarana & Prasarana Pendidikan, Pembagian Nasi Kotak, Hewan Qurban, dan Penyaluran LAZIS.',
-  ogImage: 'https://csr.digitalteknologiperkasa.com/images/digitek.webp',
-  ogType: 'website',
+    'Laporan resmi penyaluran 6 program CSR internal PT. Digital Teknologi Perkasa: Subsidi Pengajar, Beasiswa Mahasiswa, Sarpras Pendidikan, Nasi Kotak, Hewan Qurban, dan LAZIS.',
 })
 
 const HOME_SUMMARY_CHECKPOINT_KEY = 'public-home-summary'

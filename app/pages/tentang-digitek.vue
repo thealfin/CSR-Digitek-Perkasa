@@ -26,8 +26,6 @@ useSeoMeta({
   ogTitle: 'Tentang PT. Digital Teknologi Perkasa — Perusahaan Penyalur CSR',
   ogDescription:
     'Visi dan misi tanggung jawab sosial, nilai penyaluran CSR, bidang usaha inti, serta alamat kantor resmi PT. Digital Teknologi Perkasa di Bandar Lampung.',
-  ogImage: 'https://csr.digitalteknologiperkasa.com/images/digitek.webp',
-  ogType: 'website',
 })
 
 const { restoreScrollCheckpoint } = useScrollCheckpoint(() => '/tentang-digitek')
