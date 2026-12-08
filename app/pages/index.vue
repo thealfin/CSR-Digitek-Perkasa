@@ -1,23 +1,31 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, type Component } from 'vue'
+import { computed, onMounted, type Component } from 'vue'
 import {
-  ArrowRight,
-  Download,
+  Award,
+  Code2,
+  Compass,
+  ExternalLink,
   GraduationCap,
   HeartHandshake,
   Landmark,
+  Megaphone,
   Monitor,
-  RotateCcw,
-  Search,
   Utensils,
 } from 'lucide-vue-next'
 import {
   CSR_CATEGORIES,
   CSR_CATEGORY_CODES,
   type CsrCategoryCode,
+  type PublicImpactMetrics,
 } from '#shared/types/csr'
 import { formatNumberID, formatRupiah } from '#shared/utils/formatters'
-import { categoryBoardMap } from '~/components/public/categories/categoryBoardMap'
+import BrandArrowIcon from '~/components/common/BrandArrowIcon.vue'
+import {
+  isBrowserReloadNavigation,
+  loadPageCheckpoint,
+  savePageCheckpoint,
+  useScrollCheckpoint,
+} from '~/composables/usePageCheckpoint'
 import { usePublicCsrStore } from '~/stores/publicCsr'
 
 useSeoMeta({
@@ -26,102 +34,43 @@ useSeoMeta({
     'Laporan resmi penyaluran dana CSR internal PT. Digital Teknologi Perkasa beserta layanan pengajuan bantuan langsung untuk pendidikan, rumah ibadah, dan masyarakat.',
   ogTitle: 'CSR Digitek Perkasa — Laporan Penyaluran & Pengajuan Bantuan',
   ogDescription:
-    'Data penyaluran CSR PT. Digital Teknologi Perkasa: Subsidi Tenaga Pengajar, Sarana & Prasarana Pendidikan, Pembagian Nasi Kotak, Hewan Qurban, dan Penyaluran LAZIS.',
-  ogImage: 'https://digitekperkasa.com/images/digitek-logo.svg',
+    'Data penyaluran CSR PT. Digital Teknologi Perkasa: Subsidi Tenaga Pengajar, Beasiswa Mahasiswa, Sarana & Prasarana Pendidikan, Pembagian Nasi Kotak, Hewan Qurban, dan Penyaluran LAZIS.',
+  ogImage: 'https://csr.digitalteknologiperkasa.com/images/digitek.webp',
   ogType: 'website',
 })
 
+const HOME_SUMMARY_CHECKPOINT_KEY = 'public-home-summary'
 const publicStore = usePublicCsrStore()
-const route = useRoute()
+const { restoreScrollCheckpoint } = useScrollCheckpoint(() => '/')
 
 const categoryIconMap: Record<CsrCategoryCode, Component> = {
   TEACHER_SUBSIDY: GraduationCap,
+  STUDENT_SCHOLARSHIP: Award,
   SARPRAS_ASSET: Monitor,
   MEAL_SCHEDULE: Utensils,
   QURBAN_ANIMAL: HeartHandshake,
   LAZIS_CONTRIBUTION: Landmark,
 }
 
-const categoryStatusOptions: Record<CsrCategoryCode, Array<{ value: string; label: string }>> = {
-  TEACHER_SUBSIDY: [
-    { value: 'AKTIF', label: 'Aktif' },
-    { value: 'SELESAI', label: 'Selesai' },
-  ],
-  SARPRAS_ASSET: [
-    { value: 'BARU', label: 'Baru' },
-    { value: 'BAIK', label: 'Baik' },
-    { value: 'RENOVASI_SELESAI', label: 'Renovasi selesai' },
-  ],
-  MEAL_SCHEDULE: [
-    { value: 'AKAN_DATANG', label: 'Akan datang' },
-    { value: 'BERLANGSUNG', label: 'Berlangsung' },
-    { value: 'SELESAI', label: 'Selesai' },
-  ],
-  QURBAN_ANIMAL: [
-    { value: 'SAPI', label: 'Sapi' },
-    { value: 'KAMBING', label: 'Kambing' },
-    { value: 'DOMBA', label: 'Domba' },
-  ],
-  LAZIS_CONTRIBUTION: [
-    { value: 'Zakat', label: 'Zakat' },
-    { value: 'Infak', label: 'Infak & sedekah' },
-    { value: 'Tanggap Bencana', label: 'Tanggap bencana' },
-  ],
-}
-
 await useAsyncData('public-csr-home-init', async () => {
-  await Promise.all([publicStore.fetchSummary(), publicStore.fetchCatalog()])
+  await publicStore.fetchSummary()
   return true
 })
 
-const searchInput = ref(publicStore.filters.q)
-let searchTimer: ReturnType<typeof setTimeout> | null = null
-
-watch(searchInput, (val) => {
-  publicStore.filters.q = val
-  if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {
-    publicStore.fetchCatalog({ page: 1 })
-  }, 300)
-})
-
-async function handleHashNavigation(hash: string) {
-  if (hash === '#jadwal-nasi-kotak') {
-    await publicStore.setCategory('MEAL_SCHEDULE')
-    if (import.meta.client) {
-      const el = document.getElementById('program-csr')
-      el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-  }
-}
-
-watch(
-  () => route.hash,
-  (newHash) => {
-    if (newHash) {
-      handleHashNavigation(newHash)
-    }
-  },
-)
-
 onMounted(() => {
-  if (route.hash) {
-    handleHashNavigation(route.hash)
+  const saved = loadPageCheckpoint<{ metrics: PublicImpactMetrics | null }>(
+    HOME_SUMMARY_CHECKPOINT_KEY,
+  )
+  if (saved?.metrics && !publicStore.metrics) {
+    publicStore.metrics = saved.metrics
+  } else if (publicStore.metrics) {
+    savePageCheckpoint(HOME_SUMMARY_CHECKPOINT_KEY, { metrics: publicStore.metrics })
+  }
+
+  if (isBrowserReloadNavigation()) {
+    restoreScrollCheckpoint()
   }
 })
-
-const activeCategoryMeta = computed(() => CSR_CATEGORIES[publicStore.activeCategory])
-const activeStatusOptions = computed(() => categoryStatusOptions[publicStore.activeCategory])
-
-const hasActiveFilters = computed(
-  () =>
-    publicStore.filters.year !== '' ||
-    publicStore.filters.region !== '' ||
-    publicStore.filters.status !== '' ||
-    publicStore.filters.q.trim() !== '',
-)
-
-const exportUrl = computed(() => publicStore.buildExportUrl(false))
 
 const impactMetrics = computed(() => {
   const m = publicStore.metrics
@@ -130,6 +79,11 @@ const impactMetrics = computed(() => {
       label: 'Tenaga pengajar',
       value: formatNumberID(m?.totalSubsidizedTeachers ?? 0),
       unit: 'penerima subsidi',
+    },
+    {
+      label: 'Beasiswa mahasiswa',
+      value: formatNumberID(m?.totalScholarshipRecipients ?? 0),
+      unit: 'mahasiswa (D3–S3)',
     },
     {
       label: 'Sarana pendidikan',
@@ -154,14 +108,25 @@ const impactMetrics = computed(() => {
   ]
 })
 
-async function handleFilterChange() {
-  await publicStore.fetchCatalog({ page: 1 })
-}
+const programCards = computed(() => {
+  const m = publicStore.metrics
+  const statMap: Record<CsrCategoryCode, string> = {
+    TEACHER_SUBSIDY: `${formatNumberID(m?.totalSubsidizedTeachers ?? 0)} pengajar dibantu`,
+    STUDENT_SCHOLARSHIP: `${formatNumberID(m?.totalScholarshipRecipients ?? 0)} penerima beasiswa`,
+    SARPRAS_ASSET: `${formatNumberID(m?.totalSarprasUnits ?? 0)} unit sarana diserahkan`,
+    MEAL_SCHEDULE: `${formatNumberID(m?.totalMealPortions ?? 0)} porsi tersalur`,
+    QURBAN_ANIMAL: `${formatNumberID(m?.totalQurbanAnimals ?? 0)} ekor disalurkan`,
+    LAZIS_CONTRIBUTION: `${formatRupiah(m?.totalLazisContributionIdr ?? 0)} terverifikasi`,
+  }
 
-async function handleResetFilters() {
-  searchInput.value = ''
-  await publicStore.resetFilters()
-}
+  return CSR_CATEGORY_CODES.map((code) => ({
+    code,
+    label: CSR_CATEGORIES[code].label,
+    description: CSR_CATEGORIES[code].description,
+    stat: statMap[code],
+    icon: categoryIconMap[code],
+  }))
+})
 
 const submissionSteps = [
   {
@@ -193,60 +158,71 @@ const submissionSteps = [
 
 <template>
   <div>
-    <!-- Hero + Quiet Read-Only Metric Strip -->
+    <!-- Hero + High-Contrast Navy Rekapitulasi Highlight -->
     <section class="border-b border-border bg-surface">
-      <div class="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-        <div class="max-w-2xl">
-          <p class="text-sm font-medium text-brand-hover">
+      <div class="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
+        <div class="max-w-3xl">
+          <p class="reveal-top text-sm font-semibold text-cyan-ink">
             PT. Digital Teknologi Perkasa &middot; Program CSR
           </p>
           <h1
-            class="mt-3 font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl sm:leading-[1.18]"
+            class="reveal-left mt-3 font-display text-4xl font-black tracking-tight text-navy-900 sm:text-5xl lg:text-[3.5rem] lg:leading-[1.08]"
           >
             Penyaluran dana CSR perusahaan, terbuka dan terverifikasi
           </h1>
-          <p class="mt-4 text-base leading-relaxed text-ink-muted">
-            Seluruh program di halaman ini dibiayai penuh dari anggaran CSR internal perusahaan dan tidak menghimpun donasi publik. Masyarakat dan lembaga dapat meninjau laporan penyaluran atau mengajukan permohonan bantuan secara langsung.
+          <p class="reveal-left reveal-delay-1 mt-5 max-w-2xl text-base leading-relaxed text-ink-muted sm:text-lg">
+            Seluruh program pada portal ini dibiayai penuh dari anggaran CSR internal PT. Digital Teknologi Perkasa dan tidak menghimpun donasi publik. Masyarakat dan lembaga dapat memeriksa laporan penyaluran atau mengajukan permohonan bantuan secara langsung.
           </p>
 
-          <div class="mt-7 flex flex-wrap items-center gap-3">
-            <a
-              href="#program-csr"
-              class="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-hover"
+          <div class="reveal-left reveal-delay-2 mt-8 flex flex-wrap items-center gap-3">
+            <NuxtLink
+              to="/program-csr"
+              class="inline-flex items-center gap-2 rounded-lg bg-navy-800 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-navy-900"
             >
               <span>Lihat data penyaluran</span>
-              <ArrowRight class="h-4 w-4" />
-            </a>
+              <BrandArrowIcon direction="right" variant="white" class="h-4 w-4" />
+            </NuxtLink>
             <NuxtLink
               to="/pengajuan"
-              class="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2.5 text-sm font-medium text-ink hover:bg-subtle"
+              class="inline-flex items-center gap-2 rounded-lg border border-navy-800/25 bg-surface px-5 py-3 text-sm font-semibold text-navy-900 transition-colors hover:bg-navy-900/[0.04]"
             >
               <span>Ajukan permohonan bantuan</span>
             </NuxtLink>
           </div>
         </div>
 
-        <!-- Compact Read-Only Impact Strip (Zero Duplicate Navigation) -->
-        <div class="mt-12 border-t border-border pt-8">
-          <div class="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-            <p class="text-sm font-medium text-ink">
-              Rekapitulasi penyaluran terpublikasi
-            </p>
-            <p v-if="publicStore.metrics" class="text-xs text-ink-subtle tabular-nums">
+        <!-- Highlighted Navy Read-Only Impact Strip -->
+        <div class="reveal mt-12 rounded-2xl border border-navy-800 bg-navy-900 p-6 text-white sm:p-7">
+          <div class="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+            <div class="flex items-center gap-2.5">
+              <span class="h-4 w-1 rounded-full bg-cyan" aria-hidden="true" />
+              <p class="font-display text-sm font-semibold tracking-tight text-white">
+                Rekapitulasi penyaluran terpublikasi
+              </p>
+            </div>
+            <p
+              v-if="publicStore.metrics"
+              class="inline-flex items-center rounded-md border border-cyan/25 bg-navy-950/70 px-2.5 py-1 text-xs font-medium text-cyan tabular-nums"
+            >
               {{ formatNumberID(publicStore.metrics.totalPrograms) }} program tercatat &middot;
               {{ formatNumberID(publicStore.metrics.totalBeneficiaries) }} penerima manfaat
             </p>
           </div>
 
-          <dl class="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-5">
-            <div v-for="metric in impactMetrics" :key="metric.label" class="space-y-1">
-              <dt class="text-xs text-ink-subtle">
+          <dl class="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3 lg:grid-cols-6">
+            <div
+              v-for="(metric, idx) in impactMetrics"
+              :key="metric.label"
+              class="space-y-1 border-l border-white/10 pl-3.5 first:border-l-0 first:pl-0 reveal"
+              :class="`reveal-delay-${(idx % 4) + 1}`"
+            >
+              <dt class="text-xs font-medium text-slate-300">
                 {{ metric.label }}
               </dt>
-              <dd class="font-display text-xl font-semibold text-ink tabular-nums sm:text-2xl">
+              <dd class="font-display text-xl font-bold text-white tabular-nums sm:text-2xl">
                 {{ metric.value }}
               </dd>
-              <p class="text-xs text-ink-subtle">
+              <p class="text-xs text-slate-400">
                 {{ metric.unit }}
               </p>
             </div>
@@ -255,163 +231,81 @@ const submissionSteps = [
       </div>
     </section>
 
-    <!-- 5-Category Transparency Board -->
+    <!-- 6 Pillars Overview -> Dedicated /program-csr Page -->
     <section
-      id="program-csr"
-      aria-labelledby="board-heading"
-      class="scroll-mt-20 mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8"
+      aria-labelledby="programs-overview-heading"
+      class="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16 lg:px-8"
     >
-      <span id="jadwal-nasi-kotak" class="block scroll-mt-24" aria-hidden="true" />
-
-      <!-- Board Header -->
       <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <h2 id="board-heading" class="font-display text-xl font-semibold text-ink sm:text-2xl">
-            Data penyaluran CSR
+        <div class="max-w-2xl reveal-left">
+          <p class="reveal-top text-xs font-semibold uppercase tracking-wider text-cyan-ink">
+            Enam Bidang Penyaluran
+          </p>
+          <h2 id="programs-overview-heading" class="mt-2 font-display text-2xl font-extrabold text-navy-900 sm:text-3xl">
+            Program CSR PT. Digital Teknologi Perkasa
           </h2>
-          <p class="mt-1 max-w-2xl text-sm text-ink-muted">
-            {{ activeCategoryMeta.description }}
+          <p class="mt-2 text-sm leading-relaxed text-ink-muted">
+            Setiap kategori dicatat terpisah agar masyarakat dapat menelusuri realisasi, jadwal kegiatan, dan rincian penyaluran secara rinci.
           </p>
         </div>
 
-        <a
-          :href="exportUrl"
-          download="csr-digitek-perkasa-transparansi.csv"
-          class="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:bg-subtle sm:self-auto"
+        <div class="reveal-right">
+          <NuxtLink
+            to="/program-csr"
+            class="inline-flex shrink-0 items-center gap-2 rounded-lg bg-navy-800 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-navy-900"
+          >
+            <span>Buka laporan lengkap</span>
+            <BrandArrowIcon direction="right" variant="white" class="h-4 w-4" />
+          </NuxtLink>
+        </div>
+      </div>
+
+      <div class="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <NuxtLink
+          v-for="(item, idx) in programCards"
+          :key="item.code"
+          :to="`/program-csr?kategori=${item.code}`"
+          class="group flex flex-col justify-between rounded-xl border border-border border-t-2 border-t-navy-800 bg-surface p-6 transition-colors hover:border-navy-800/60"
+          :class="[idx % 2 === 0 ? 'reveal-left' : 'reveal-right', `reveal-delay-${(idx % 3) + 1}`]"
         >
-          <Download class="h-4 w-4 text-ink-muted" />
-          <span>Unduh data CSV</span>
-        </a>
+          <div>
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-navy-900 text-cyan">
+                <component :is="item.icon" class="h-5 w-5" />
+              </div>
+              <span class="rounded-md bg-navy-900/[0.06] px-2.5 py-1 text-xs font-semibold text-navy-900 tabular-nums">
+                {{ item.stat }}
+              </span>
+            </div>
+            <h3 class="mt-4 font-display text-base font-bold text-navy-900 group-hover:text-cyan-ink">
+              {{ item.label }}
+            </h3>
+            <p class="mt-1.5 text-sm leading-relaxed text-ink-muted">
+              {{ item.description }}
+            </p>
+          </div>
+
+          <span class="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-navy-900 group-hover:text-cyan-ink">
+            <span>Lihat laporan kategori ini</span>
+            <BrandArrowIcon direction="right" variant="navy" class="h-3.5 w-3.5" />
+          </span>
+        </NuxtLink>
       </div>
-
-      <!-- Single Category Tab Bar -->
-      <div class="mt-6 border-b border-border">
-        <div
-          class="-mb-px flex gap-1 overflow-x-auto"
-          role="tablist"
-          aria-label="Pilih 5 kategori program CSR"
-        >
-          <button
-            v-for="code in CSR_CATEGORY_CODES"
-            :key="code"
-            type="button"
-            role="tab"
-            :aria-selected="publicStore.activeCategory === code"
-            class="inline-flex shrink-0 items-center gap-2 border-b-2 px-3.5 py-2.5 text-sm font-medium whitespace-nowrap"
-            :class="
-              publicStore.activeCategory === code
-                ? 'border-brand text-ink'
-                : 'border-transparent text-ink-muted hover:text-ink'
-            "
-            @click="publicStore.setCategory(code)"
-          >
-            <component
-              :is="categoryIconMap[code]"
-              class="h-4 w-4 shrink-0"
-              :class="publicStore.activeCategory === code ? 'text-brand' : 'text-ink-subtle'"
-            />
-            <span>{{ CSR_CATEGORIES[code].shortLabel }}</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Compact Filter Bar -->
-      <div class="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div class="relative flex-1">
-          <Search
-            class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle"
-          />
-          <input
-            v-model="searchInput"
-            type="search"
-            placeholder="Cari program, lembaga, atau wilayah"
-            aria-label="Cari data penyaluran CSR"
-            class="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none"
-          />
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-          <select
-            v-model="publicStore.filters.year"
-            aria-label="Filter tahun"
-            class="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none"
-            @change="handleFilterChange"
-          >
-            <option value="">Semua tahun</option>
-            <option v-for="yr in publicStore.availableYears" :key="yr" :value="yr">
-              {{ yr }}
-            </option>
-          </select>
-
-          <select
-            v-model="publicStore.filters.region"
-            aria-label="Filter wilayah"
-            class="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none"
-            @change="handleFilterChange"
-          >
-            <option value="">Semua wilayah</option>
-            <option v-for="reg in publicStore.availableRegions" :key="reg" :value="reg">
-              {{ reg }}
-            </option>
-          </select>
-
-          <select
-            v-model="publicStore.filters.status"
-            aria-label="Filter status"
-            class="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none"
-            @change="handleFilterChange"
-          >
-            <option value="">Semua status</option>
-            <option
-              v-for="opt in activeStatusOptions"
-              :key="opt.value"
-              :value="opt.value"
-            >
-              {{ opt.label }}
-            </option>
-          </select>
-
-          <button
-            v-if="hasActiveFilters"
-            type="button"
-            title="Atur ulang filter"
-            aria-label="Atur ulang filter"
-            class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-ink-muted hover:text-ink"
-            @click="handleResetFilters"
-          >
-            <RotateCcw class="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      <div class="mt-3 mb-5 flex items-center justify-between gap-2 text-xs text-ink-subtle">
-        <span class="tabular-nums">
-          Menampilkan {{ publicStore.items.length }} dari {{ publicStore.total }} catatan
-        </span>
-        <span v-if="publicStore.error" class="font-medium text-danger">
-          {{ publicStore.error }}
-        </span>
-      </div>
-
-      <!-- Dynamic Category Board -->
-      <component
-        :is="categoryBoardMap[publicStore.activeCategory]"
-        :items="publicStore.items"
-        :loading="publicStore.loading"
-      />
     </section>
 
-    <!-- Governance & How to Apply -->
+    <!-- Governance & How to Apply Summary -> /tata-kelola -->
     <section
-      id="transparansi"
       aria-labelledby="transparency-heading"
-      class="scroll-mt-20 border-t border-border bg-surface py-14"
+      class="border-t border-border bg-surface py-14 sm:py-16"
     >
       <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div class="grid grid-cols-1 gap-12 lg:grid-cols-12">
           <!-- Left: UU PDP & Governance -->
-          <div class="lg:col-span-5">
-            <h2 id="transparency-heading" class="font-display text-xl font-semibold text-ink">
+          <div class="lg:col-span-5 reveal-left">
+            <p class="reveal-top text-xs font-semibold uppercase tracking-wider text-cyan-ink">
+              Tata Kelola &amp; Privasi
+            </p>
+            <h2 id="transparency-heading" class="mt-2 font-display text-2xl font-extrabold text-navy-900">
               Tata kelola dan perlindungan data
             </h2>
             <p class="mt-2 text-sm leading-relaxed text-ink-muted">
@@ -419,30 +313,43 @@ const submissionSteps = [
             </p>
 
             <dl class="mt-6 space-y-4 border-t border-border pt-6 text-sm">
-              <div>
-                <dt class="font-medium text-ink">Identitas penerima disamarkan</dt>
+              <div class="border-l-2 border-navy-800 pl-3.5">
+                <dt class="font-semibold text-navy-900">Identitas penerima disamarkan</dt>
                 <dd class="mt-1 text-ink-muted">
-                  Nama penerima perorangan ditampilkan dalam inisial dan besaran bantuan individu tidak diumumkan ke publik.
+                  Nama penerima perorangan ditampilkan dalam inisial dan besaran subsidi guru tidak diumumkan ke publik.
                 </dd>
               </div>
-              <div>
-                <dt class="font-medium text-ink">Dokumen pemohon tersimpan privat</dt>
+              <div class="border-l-2 border-navy-800 pl-3.5">
+                <dt class="font-semibold text-navy-900">Dokumen pemohon tersimpan privat</dt>
                 <dd class="mt-1 text-ink-muted">
-                  Proposal, identitas pengurus, dan bukti transaksi hanya dibuka oleh pihak berwenang melalui tautan sementara berbatas 15 menit.
+                  Proposal, identitas pengurus, dan bukti transaksi hanya dibuka pihak berwenang melalui tautan sementara 15 menit.
                 </dd>
               </div>
-              <div>
-                <dt class="font-medium text-ink">Penyaluran LAZIS disertai tanda terima</dt>
+              <div class="border-l-2 border-navy-800 pl-3.5">
+                <dt class="font-semibold text-navy-900">Penyaluran LAZIS disertai tanda terima</dt>
                 <dd class="mt-1 text-ink-muted">
                   Setiap kontribusi melalui lembaga amil zakat resmi dicatat bersama nomor tanda terima yang disamarkan sebagian.
                 </dd>
               </div>
             </dl>
+
+            <div class="mt-6">
+              <NuxtLink
+                to="/tata-kelola"
+                class="inline-flex items-center gap-2 text-sm font-semibold text-navy-900 hover:text-cyan-ink"
+              >
+                <span>Baca tata kelola &amp; FAQ lengkap</span>
+                <BrandArrowIcon direction="right" variant="navy" class="h-4 w-4" />
+              </NuxtLink>
+            </div>
           </div>
 
           <!-- Right: 4-Step Application Guide -->
-          <div class="lg:col-span-7">
-            <h3 class="font-display text-xl font-semibold text-ink">
+          <div class="lg:col-span-7 reveal-right">
+            <p class="reveal-top text-xs font-semibold uppercase tracking-wider text-cyan-ink">
+              Alur Bantuan
+            </p>
+            <h3 class="mt-2 font-display text-2xl font-extrabold text-navy-900">
               Prosedur pengajuan bantuan CSR
             </h3>
             <p class="mt-2 text-sm leading-relaxed text-ink-muted">
@@ -451,28 +358,130 @@ const submissionSteps = [
 
             <ol class="mt-6 divide-y divide-border border-y border-border">
               <li
-                v-for="item in submissionSteps"
+                v-for="(item, idx) in submissionSteps"
                 :key="item.step"
-                class="flex gap-4 py-4"
+                class="flex gap-4 py-4 reveal"
+                :class="`reveal-delay-${idx + 1}`"
               >
-                <span class="w-6 shrink-0 font-mono text-xs font-medium text-ink-subtle tabular-nums pt-0.5">
+                <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-navy-900 font-mono text-[11px] font-semibold text-white tabular-nums">
                   {{ item.step }}
                 </span>
                 <div>
-                  <p class="text-sm font-medium text-ink">{{ item.title }}</p>
+                  <p class="text-sm font-semibold text-navy-900">{{ item.title }}</p>
                   <p class="mt-1 text-sm text-ink-muted">{{ item.description }}</p>
                 </div>
               </li>
             </ol>
 
-            <div class="mt-6">
+            <div class="mt-6 flex flex-wrap items-center gap-3">
               <NuxtLink
                 to="/pengajuan"
-                class="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-hover"
+                class="inline-flex items-center gap-2 rounded-lg bg-navy-800 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-navy-900"
               >
                 <span>Mulai pengajuan bantuan</span>
-                <ArrowRight class="h-4 w-4" />
+                <BrandArrowIcon direction="right" variant="white" class="h-4 w-4" />
               </NuxtLink>
+              <NuxtLink
+                to="/tata-kelola"
+                class="inline-flex items-center gap-2 rounded-lg border border-navy-800/25 bg-surface px-4 py-2.5 text-sm font-medium text-navy-900 transition-colors hover:bg-navy-900/[0.04]"
+              >
+                <span>Detail syarat berkas</span>
+              </NuxtLink>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Parent Company Summary -> /tentang-digitek -->
+    <section
+      aria-labelledby="parent-company-heading"
+      class="border-t border-white/10 bg-navy-900 py-14 text-slate-200 sm:py-16"
+    >
+      <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div class="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-start">
+          <div class="lg:col-span-6 reveal-left">
+            <p class="reveal-top text-sm font-medium text-cyan">
+              Perusahaan di balik program ini
+            </p>
+            <h2
+              id="parent-company-heading"
+              class="mt-2 font-display text-2xl font-extrabold text-white sm:text-3xl"
+            >
+              Mengenal PT. Digital Teknologi Perkasa
+            </h2>
+            <div class="mt-4 space-y-3 text-sm leading-relaxed text-slate-300 sm:text-base">
+              <p>
+                Seluruh program CSR di portal ini dibiayai dari anggaran internal PT. Digital Teknologi Perkasa, perusahaan solusi digital yang berbasis di Bandar Lampung dan melayani bisnis maupun institusi di Indonesia hingga mancanegara.
+              </p>
+              <p>
+                Kami merancang perangkat lunak, website, pemasaran digital, dan konsultasi IT yang disesuaikan dengan cara kerja setiap organisasi. Sebagian hasil usaha perusahaan kami salurkan kembali untuk pendidikan, rumah ibadah, dan kegiatan sosial secara terbuka.
+              </p>
+            </div>
+
+            <div class="mt-7 flex flex-wrap items-center gap-4">
+              <NuxtLink
+                to="/tentang-digitek"
+                class="inline-flex items-center gap-2 rounded-lg bg-cyan px-4 py-2.5 text-sm font-semibold text-navy-950 transition-colors hover:bg-cyan/90"
+              >
+                <span>Kenali profil &amp; visi CSR kami</span>
+                <BrandArrowIcon direction="right" variant="navy" class="h-4 w-4" />
+              </NuxtLink>
+              <a
+                href="https://digitekperkasa.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 text-sm font-medium text-slate-300 hover:text-cyan"
+              >
+                <span>digitekperkasa.com</span>
+                <ExternalLink class="h-4 w-4" />
+              </a>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 reveal-right">
+            <div class="divide-y divide-white/10 rounded-xl border border-white/10 bg-navy-950/60">
+              <div class="flex items-start gap-4 p-5">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cyan/25 bg-cyan/10 text-cyan">
+                  <Code2 class="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 class="font-display text-sm font-semibold text-white">
+                    Pengembangan Software &amp; Platform
+                  </h3>
+                  <p class="mt-1 text-sm text-slate-400">
+                    Membangun aplikasi dan sistem operasional yang disesuaikan dengan kebutuhan bisnis maupun institusi.
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex items-start gap-4 p-5">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cyan/25 bg-cyan/10 text-cyan">
+                  <Megaphone class="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 class="font-display text-sm font-semibold text-white">
+                    Pemasaran Digital &amp; Desain UI/UX
+                  </h3>
+                  <p class="mt-1 text-sm text-slate-400">
+                    Membantu brand dan lembaga menjangkau audiens yang tepat dengan antarmuka yang terstruktur.
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex items-start gap-4 p-5">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cyan/25 bg-cyan/10 text-cyan">
+                  <Compass class="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 class="font-display text-sm font-semibold text-white">
+                    Konsultasi IT
+                  </h3>
+                  <p class="mt-1 text-sm text-slate-400">
+                    Mendampingi perencanaan teknologi agar investasi sistem berjalan tepat guna dan berkelanjutan.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>

@@ -141,6 +141,18 @@ export default defineEventHandler(async (event) => {
       submitImmediately,
     })
 
+    const uploadTokens = Array.isArray(rawFields.uploadTokens)
+      ? rawFields.uploadTokens.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+      : []
+
+    for (const token of uploadTokens) {
+      await submissionWorkflowService.registerPreuploadedSubmissionAttachment(
+        user,
+        created.id,
+        token,
+      )
+    }
+
     for (const file of uploadedFiles) {
       await submissionWorkflowService.uploadSubmissionAttachment(user, created.id, {
         buffer: file.buffer,

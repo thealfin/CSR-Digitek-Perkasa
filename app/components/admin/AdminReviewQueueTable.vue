@@ -12,8 +12,11 @@ import {
 } from '#shared/types/csr'
 import { formatDateID, formatRupiah } from '#shared/utils/formatters'
 
-defineProps<{
+const props = defineProps<{
   submissions: CsrSubmissionDto[]
+  initialStatus?: SubmissionStatus | ''
+  initialCategory?: CsrCategoryCode | ''
+  initialQuery?: string
   loading?: boolean
 }>()
 
@@ -21,9 +24,25 @@ const emit = defineEmits<{
   filterChange: [filters: { status: SubmissionStatus | ''; category: CsrCategoryCode | ''; q: string }]
 }>()
 
-const statusFilter = ref<SubmissionStatus | ''>('')
-const categoryFilter = ref<CsrCategoryCode | ''>('')
-const searchQuery = ref('')
+const statusFilter = ref<SubmissionStatus | ''>(props.initialStatus ?? '')
+const categoryFilter = ref<CsrCategoryCode | ''>(props.initialCategory ?? '')
+const searchQuery = ref(props.initialQuery ?? '')
+const syncingExternalFilters = ref(false)
+
+watch(
+  () => [props.initialStatus, props.initialCategory, props.initialQuery] as const,
+  ([nextStatus, nextCat, nextQuery]) => {
+    const s = nextStatus ?? ''
+    const c = nextCat ?? ''
+    const q = nextQuery ?? ''
+    if (statusFilter.value === s && categoryFilter.value === c && searchQuery.value === q) return
+    syncingExternalFilters.value = true
+    statusFilter.value = s
+    categoryFilter.value = c
+    searchQuery.value = q
+    syncingExternalFilters.value = false
+  },
+)
 
 const ALL_STATUSES: SubmissionStatus[] = [
   'SUBMITTED',
@@ -47,8 +66,12 @@ function emitFilters() {
   })
 }
 
-watch([statusFilter, categoryFilter], () => emitFilters())
+watch([statusFilter, categoryFilter], () => {
+  if (syncingExternalFilters.value) return
+  emitFilters()
+})
 watch(searchQuery, () => {
+  if (syncingExternalFilters.value) return
   if (searchTimer) clearTimeout(searchTimer)
   searchTimer = setTimeout(() => emitFilters(), 250)
 })
@@ -82,7 +105,7 @@ function isMissingFundReleaseProof(item: CsrSubmissionDto): boolean {
     <!-- Header & Filters -->
     <div class="border-b border-border p-5">
       <div>
-        <h2 class="font-display text-lg font-semibold text-ink">
+        <h2 class="font-display text-lg font-semibold text-navy-900">
           Antrean pengajuan
         </h2>
         <p class="mt-0.5 text-xs text-ink-muted">
@@ -187,7 +210,7 @@ function isMissingFundReleaseProof(item: CsrSubmissionDto): boolean {
     <div v-if="!loading && submissions.length > 0" class="hidden overflow-x-auto md:block">
       <table class="w-full border-collapse text-left text-sm">
         <thead>
-          <tr class="border-b border-border bg-canvas text-xs font-medium text-ink-subtle">
+          <tr class="border-b border-navy-800 bg-navy-900 text-xs font-medium text-slate-100">
             <th class="px-5 py-3">Kode</th>
             <th class="px-5 py-3">Pemohon</th>
             <th class="px-5 py-3">Kategori</th>

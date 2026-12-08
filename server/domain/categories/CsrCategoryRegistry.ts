@@ -5,6 +5,7 @@ import { LazisContributionHandler } from './LazisContributionHandler'
 import { MealScheduleHandler } from './MealScheduleHandler'
 import { QurbanAnimalHandler } from './QurbanAnimalHandler'
 import { SarprasAssetHandler } from './SarprasAssetHandler'
+import { StudentScholarshipHandler } from './StudentScholarshipHandler'
 import { TeacherSubsidyHandler } from './TeacherSubsidyHandler'
 
 /**
@@ -44,6 +45,7 @@ export class CsrCategoryRegistry {
 export function createDefaultCsrCategoryRegistry(): CsrCategoryRegistry {
   return new CsrCategoryRegistry()
     .register(new TeacherSubsidyHandler())
+    .register(new StudentScholarshipHandler())
     .register(new SarprasAssetHandler())
     .register(new MealScheduleHandler())
     .register(new QurbanAnimalHandler())

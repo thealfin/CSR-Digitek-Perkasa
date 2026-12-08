@@ -2,14 +2,13 @@ import { randomBytes } from 'node:crypto'
 import { resolve } from 'node:path'
 import {
   createDrizzleDatabase,
-  DEFAULT_DB_PATH,
   loadEnvFileIfPresent,
+  type DatabaseConnection,
   type DrizzleDatabase,
-  type LibSqlClient,
 } from '../../database/index'
 import { seedDatabase, type SeedCredentials, type SeedSummary } from '../../database/seed'
 import { LogNotifierAdapter } from '../adapters/notifications/LogNotifierAdapter'
-import { SqliteCsrRepository } from '../adapters/repositories/SqliteCsrRepository'
+import { PostgresCsrRepository } from '../adapters/repositories/PostgresCsrRepository'
 import { LocalFileStorageAdapter } from '../adapters/storage/LocalFileStorageAdapter'
 import { R2FileStorageAdapter } from '../adapters/storage/R2FileStorageAdapter'
 import {
@@ -23,13 +22,15 @@ import { PublicCsrCatalogService } from '../domain/services/PublicCsrCatalogServ
 import { SubmissionWorkflowService } from '../domain/services/SubmissionWorkflowService'
 
 export interface ContainerOptions {
-  dbPath?: string
-  tursoUrl?: string
-  tursoAuthToken?: string
+  /** Use PGlite in-memory PostgreSQL (Vitest isolation). */
+  memory?: boolean
+  databaseUrl?: string
+  neonAuthBaseUrl?: string | null
   storageDir?: string
   useLocalStorage?: boolean
   sessionSecret?: string
   signedUrlSecret?: string
+  /** Explicitly opt-in to seeding (default false so runtime never injects dummy rows). */
   seed?: boolean
   seedCredentials?: SeedCredentials
   silentNotifier?: boolean
@@ -67,11 +68,11 @@ function resolveSecret(
 
 export interface CsrContainer {
   db: DrizzleDatabase
-  client: LibSqlClient
+  connection: DatabaseConnection
   isRemoteDb: boolean
   isR2Storage: boolean
   seedSummary: SeedSummary | null
-  repository: SqliteCsrRepository
+  repository: PostgresCsrRepository
   storage: FileStoragePort
   notifier: NotifierPort
   categoryRegistry: CsrCategoryRegistry
@@ -79,31 +80,24 @@ export interface CsrContainer {
   submissionWorkflowService: SubmissionWorkflowService
   adminService: CsrDistributionAdminService
   authService: AuthService
-  close: () => void
+  close: () => Promise<void>
 }
 
-/**
- * Factory for creating an isolated Composition Root.
- * - Uses `:memory:` + LocalFileStorageAdapter in Vitest when `dbPath: ':memory:'` is passed.
- * - Uses Turso (`@libsql/client`) automatically when `NUXT_TURSO_DATABASE_URL` + `NUXT_TURSO_AUTH_TOKEN` are set.
- * - Uses Cloudflare R2 (`R2FileStorageAdapter`) automatically when `NUXT_R2_*` credentials + `NUXT_R2_BUCKET` are set.
- */
 export async function createContainer(options: ContainerOptions = {}): Promise<CsrContainer> {
   loadEnvFileIfPresent()
 
-  const explicitLocalDb = Boolean(options.dbPath) && !options.tursoUrl
-  const tursoUrl = explicitLocalDb
+  const isMemory = Boolean(options.memory)
+  const databaseUrl = isMemory
     ? undefined
-    : (options.tursoUrl ?? process.env.NUXT_TURSO_DATABASE_URL?.trim())
-  const tursoAuthToken = explicitLocalDb
-    ? undefined
-    : (options.tursoAuthToken ?? process.env.NUXT_TURSO_AUTH_TOKEN?.trim())
+    : (options.databaseUrl ?? process.env.DATABASE_URL?.trim() ?? process.env.POSTGRES_URL?.trim())
 
-  const dbPath =
-    options.dbPath ??
-    process.env.NUXT_DB_PATH ??
-    process.env.CSR_DB_PATH ??
-    resolve(process.cwd(), DEFAULT_DB_PATH)
+  const neonAuthBaseUrl =
+    options.neonAuthBaseUrl !== undefined
+      ? (options.neonAuthBaseUrl || undefined)
+      : isMemory
+        ? undefined
+        : process.env.NEON_AUTH_BASE_URL?.trim() || undefined
+
   const storageDir =
     options.storageDir ??
     process.env.NUXT_STORAGE_DIR ??
@@ -121,26 +115,31 @@ export async function createContainer(options: ContainerOptions = {}): Promise<C
     'signedUrl',
   )
 
-  const connection = createDrizzleDatabase(
-    tursoUrl && tursoAuthToken ? { tursoUrl, tursoAuthToken } : { dbPath },
-  )
-  await connection.init()
-
-  const seedSummary =
-    options.seed !== false
-      ? await seedDatabase(connection.db, storageDir, options.seedCredentials)
-      : null
-
   const r2Endpoint = process.env.NUXT_R2_ENDPOINT?.trim()
   const r2AccessKeyId = process.env.NUXT_R2_ACCESS_KEY_ID?.trim()
   const r2SecretAccessKey = process.env.NUXT_R2_SECRET_ACCESS_KEY?.trim()
   const r2Bucket = process.env.NUXT_R2_BUCKET?.trim()
+  const hasCompleteR2 = Boolean(r2Endpoint && r2AccessKeyId && r2SecretAccessKey && r2Bucket)
 
-  const useR2 =
-    !explicitLocalDb &&
+  const isVercelOrProductionRuntime =
+    (process.env.VERCEL === '1' || process.env.NODE_ENV === 'production') &&
+    !isMemory &&
     !options.useLocalStorage &&
-    !options.storageDir &&
-    Boolean(r2Endpoint && r2AccessKeyId && r2SecretAccessKey && r2Bucket)
+    !options.storageDir
+
+  if (isVercelOrProductionRuntime && !databaseUrl) {
+    throw new Error('Konfigurasi produksi tidak lengkap: DATABASE_URL (Neon PostgreSQL) wajib diisi.')
+  }
+  if (isVercelOrProductionRuntime && !hasCompleteR2) {
+    throw new Error(
+      'Konfigurasi produksi tidak lengkap: NUXT_R2_ENDPOINT, NUXT_R2_ACCESS_KEY_ID, NUXT_R2_SECRET_ACCESS_KEY, dan NUXT_R2_BUCKET wajib diisi.',
+    )
+  }
+
+  const connection = await createDrizzleDatabase(isMemory ? { memory: true } : { databaseUrl })
+  await connection.init()
+
+  const useR2 = !isMemory && !options.useLocalStorage && !options.storageDir && hasCompleteR2
 
   const storage: FileStoragePort = useR2
     ? new R2FileStorageAdapter({
@@ -152,7 +151,12 @@ export async function createContainer(options: ContainerOptions = {}): Promise<C
       })
     : new LocalFileStorageAdapter(storageDir, signedUrlSecret)
 
-  const repository = new SqliteCsrRepository(connection.db)
+  const seedSummary =
+    options.seed === true
+      ? await seedDatabase(connection.db, storageDir, options.seedCredentials, storage, neonAuthBaseUrl)
+      : null
+
+  const repository = new PostgresCsrRepository(connection.db)
   const notifier = new LogNotifierAdapter(Boolean(options.silentNotifier))
   const categoryRegistry = createDefaultCsrCategoryRegistry()
 
@@ -171,11 +175,11 @@ export async function createContainer(options: ContainerOptions = {}): Promise<C
     publicCatalogService,
     storage,
   )
-  const authService = new AuthService(repository, sessionSecret)
+  const authService = new AuthService(repository, sessionSecret, neonAuthBaseUrl)
 
   return {
     db: connection.db,
-    client: connection.client,
+    connection,
     isRemoteDb: connection.isRemote,
     isR2Storage: useR2,
     seedSummary,
@@ -187,16 +191,12 @@ export async function createContainer(options: ContainerOptions = {}): Promise<C
     submissionWorkflowService,
     adminService,
     authService,
-    close: () => {
-      connection.close()
+    close: async () => {
+      await connection.close()
     },
   }
 }
 
-/**
- * Singleton Composition Root used by Nitro API endpoints.
- * Anchored on `globalThis` so concurrent cold-start requests and HMR reloads share one pool.
- */
 export async function getContainer(): Promise<CsrContainer> {
   if (!globalForCsr.__csrSingletonContainerPromise) {
     globalForCsr.__csrSingletonContainerPromise = createContainer().catch((err) => {
@@ -211,17 +211,13 @@ export async function resetContainer(): Promise<void> {
   if (globalForCsr.__csrSingletonContainerPromise) {
     try {
       const container = await globalForCsr.__csrSingletonContainerPromise
-      container.close()
+      await container.close()
     } finally {
       globalForCsr.__csrSingletonContainerPromise = null
     }
   }
 }
 
-/**
- * Maps typed DomainError instances cleanly to H3/Nitro-compatible HTTP errors
- * without requiring a direct runtime import of transitive package `h3`.
- */
 export function toHttpError(err: unknown): never {
   if (err instanceof DomainError) {
     const httpErr = new Error(err.message) as Error & {

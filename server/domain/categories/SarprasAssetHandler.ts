@@ -127,7 +127,7 @@ export class SarprasAssetHandler
       recipientInstitution: meta.recipientInstitution || submission.organizationName || submission.location,
       handoverDate: meta.handoverDate || today,
       conditionStatus: meta.conditionStatus || 'BARU',
-      documentationUrl: meta.documentationUrl ?? '/images/sarpras-lab-komputer.png',
+      documentationUrl: meta.documentationUrl ?? null,
     })
   }
 }

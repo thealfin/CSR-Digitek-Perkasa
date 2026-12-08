@@ -21,8 +21,8 @@ const records = computed<PublicMealScheduleItem[]>(() =>
   ),
 )
 
-function resolvePhoto(item: PublicMealScheduleItem): string {
-  return item.documentationUrl || item.coverImageUrl || '/images/nasi-kotak-jumat.png'
+function resolvePhoto(item: PublicMealScheduleItem): string | null {
+  return item.documentationUrl || item.coverImageUrl || item.publicAttachments?.[0]?.publicUrl || null
 }
 
 function getProgressPercent(item: PublicMealScheduleItem): number {
@@ -64,15 +64,20 @@ function getProgressPercent(item: PublicMealScheduleItem): number {
       <article
         v-for="item in records"
         :key="item.id"
-        class="flex flex-col overflow-hidden rounded-xl border border-border bg-surface sm:flex-row"
+        class="flex flex-col overflow-hidden rounded-xl border border-border border-t-2 border-t-navy-800 bg-surface sm:flex-row"
       >
         <div class="relative h-44 w-full shrink-0 bg-subtle sm:h-auto sm:w-44">
           <img
-            :src="resolvePhoto(item)"
+            v-if="resolvePhoto(item)"
+            :src="resolvePhoto(item)!"
             :alt="item.batchName"
             loading="lazy"
             class="h-full w-full object-cover"
           />
+          <div v-else class="flex h-full w-full flex-col items-center justify-center gap-1 text-ink-subtle">
+            <Calendar class="h-5 w-5" />
+            <span class="text-[11px]">Belum ada foto</span>
+          </div>
           <div class="absolute left-3 top-3">
             <StatusBadge :status="item.scheduleStatus" />
           </div>
@@ -81,11 +86,11 @@ function getProgressPercent(item: PublicMealScheduleItem): number {
         <div class="flex flex-1 flex-col justify-between p-5">
           <div>
             <div class="flex items-center justify-between gap-2 text-xs text-ink-subtle">
-              <span>{{ item.batchName }}</span>
+              <span class="font-medium text-navy-800">{{ item.batchName }}</span>
               <span>{{ item.region }}</span>
             </div>
 
-            <h3 class="mt-1.5 font-display text-base font-semibold leading-snug text-ink">
+            <h3 class="mt-1.5 font-display text-base font-semibold leading-snug text-navy-900">
               {{ item.title }}
             </h3>
 

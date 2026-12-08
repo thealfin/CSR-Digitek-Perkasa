@@ -4,6 +4,7 @@ import { ValidationError } from '../../../domain/ports/CsrPorts'
 import { getContainer, toHttpError } from '../../../utils/container'
 
 const CATEGORIES_WITH_DOC_URL = new Set<CsrCategoryCode>([
+  'STUDENT_SCHOLARSHIP',
   'SARPRAS_ASSET',
   'MEAL_SCHEDULE',
   'QURBAN_ANIMAL',
@@ -22,6 +23,7 @@ const BASE_RECORD_KEYS = new Set([
   'photo',
   'coverImage',
   'documentation',
+  'photoUploadToken',
 ])
 
 function inferMimeType(filename: string, provided?: string): string {
@@ -134,8 +136,15 @@ export default defineEventHandler(async (event) => {
       detail,
     })
 
-    if (photoFile) {
-      const attachment = await adminService.uploadPublicRecordPhoto(admin, record.id, photoFile)
+    const photoUploadToken =
+      typeof rawFields.photoUploadToken === 'string' && rawFields.photoUploadToken.trim()
+        ? rawFields.photoUploadToken.trim()
+        : null
+
+    if (photoUploadToken || photoFile) {
+      const attachment = photoUploadToken
+        ? await adminService.registerPreuploadedRecordPhoto(admin, record.id, photoUploadToken)
+        : await adminService.uploadPublicRecordPhoto(admin, record.id, photoFile!)
       const photoUrl = buildMediaSlugPath(attachment.id, attachment.createdAt)
 
       const updatedDetail = CATEGORIES_WITH_DOC_URL.has(record.categoryCode)

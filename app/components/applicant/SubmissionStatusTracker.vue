@@ -364,7 +364,7 @@ function handleSubmitHandoverProof() {
       </p>
       <NuxtLink
         v-if="submission.status === 'DISBURSED'"
-        to="/#program-csr"
+        to="/program-csr"
         class="mt-2 inline-flex items-center gap-1 font-medium text-verified hover:underline"
       >
         <span>Lihat di laporan publik</span>

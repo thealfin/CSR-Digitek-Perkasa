@@ -137,7 +137,7 @@ function shortType(type: AdminApplicantDto['applicantType']): string {
     <div v-if="!loading && filteredApplicants.length > 0" class="hidden overflow-x-auto md:block">
       <table class="w-full border-collapse text-left text-sm">
         <thead>
-          <tr class="border-b border-border bg-canvas text-xs font-medium text-ink-subtle">
+          <tr class="border-b border-navy-800 bg-navy-900 text-xs font-medium text-slate-100">
             <th class="px-5 py-3">Pemohon</th>
             <th class="px-5 py-3">Kontak</th>
             <th class="px-5 py-3">Tipe</th>

@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
-import type { CsrCategoryCode } from '#shared/types/csr'
+import type { CsrCategoryCode, EducationLevel, ScholarshipFundingType } from '#shared/types/csr'
 
 export interface OfflineSubmissionFormFields {
   categoryCode: CsrCategoryCode
@@ -12,6 +12,11 @@ export interface OfflineSubmissionFormFields {
   requestedQuantity: number
   targetBeneficiaries: number
   beneficiaryGroup: string
+  scholarshipEducationLevel?: EducationLevel
+  scholarshipUniversityName?: string
+  scholarshipStudyProgram?: string
+  scholarshipFundingType?: ScholarshipFundingType
+  scholarshipSemesterCount?: number
 }
 
 export interface OfflineSubmissionDraftRecord {

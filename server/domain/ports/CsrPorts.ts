@@ -80,6 +80,7 @@ export class ConflictError extends DomainError {
 
 export interface StoredUserRecord {
   id: string
+  neonAuthUserId?: string | null
   fullName: string
   email: string
   phone: string
@@ -95,6 +96,7 @@ export interface StoredUserRecord {
 
 export interface CreateUserInput {
   id: string
+  neonAuthUserId?: string | null
   fullName: string
   email: string
   phone: string
@@ -222,6 +224,7 @@ export interface SavedFileResult {
   fileKey: string
   sizeBytes: number
   mimeType: string
+  originalFilename?: string
   visibility: AttachmentVisibility
   publicUrl: string | null
 }
@@ -238,6 +241,36 @@ export interface SignedTokenVerification {
   userId?: string
   expiresAt?: number
   reason?: string
+}
+
+export interface PresignedUploadInput {
+  userId: string
+  originalFilename: string
+  mimeType: string
+  sizeBytes: number
+  visibility: AttachmentVisibility
+  kind: AttachmentKind
+  ownerType: 'RECORD' | 'SUBMISSION'
+}
+
+export interface UploadTokenPayload {
+  userId: string
+  fileKey: string
+  visibility: AttachmentVisibility
+  kind: AttachmentKind
+  ownerType: 'RECORD' | 'SUBMISSION'
+  originalFilename: string
+  mimeType: string
+  exp: number
+}
+
+export interface PresignedUploadResult {
+  uploadUrl: string
+  method: 'PUT'
+  headers: Record<string, string>
+  fileKey: string
+  uploadToken: string
+  expiresAt: number
 }
 
 export interface SubmissionNotificationEvent {
@@ -312,6 +345,11 @@ export interface AdminReviewAndCatalogPort {
   getAdminStatsSummary(): Promise<AdminStatsSummary>
   addAttachment(input: CreateAttachmentRecordInput): Promise<CsrMediaAttachmentDto>
   getAttachmentById(id: string): Promise<CsrMediaAttachmentDto | null>
+  listAttachmentsByOwner(
+    ownerType: 'RECORD' | 'SUBMISSION',
+    ownerId: string,
+  ): Promise<CsrMediaAttachmentDto[]>
+  deleteAttachment(id: string): Promise<void>
 }
 
 export interface UserAccountPort {
@@ -324,11 +362,14 @@ export interface UserAccountPort {
     id: string,
     input: { isVerified?: boolean; isSuspended?: boolean },
   ): Promise<StoredUserRecord>
+  linkNeonAuthUser(id: string, neonAuthUserId: string): Promise<void>
 }
 
 export interface FileStoragePort {
+  readonly supportsDirectUpload: boolean
   saveFile(input: SaveFileInput): Promise<SavedFileResult>
   readFile(visibility: AttachmentVisibility, fileKey: string): Promise<Buffer>
+  readFileStream(visibility: AttachmentVisibility, fileKey: string): Promise<ReadableStream<Uint8Array>>
   deleteFile(visibility: AttachmentVisibility, fileKey: string): Promise<void>
   createSignedUrl(attachmentId: string, userId: string, ttlSeconds?: number): SignedUrlResult
   verifySignedToken(
@@ -337,6 +378,13 @@ export interface FileStoragePort {
     expectedUserId?: string,
   ): SignedTokenVerification
   getPublicUrl(fileKey: string): string
+  createPresignedUpload?(input: PresignedUploadInput): Promise<PresignedUploadResult>
+  verifyUploadedObject?(
+    visibility: AttachmentVisibility,
+    fileKey: string,
+  ): Promise<{ sizeBytes: number; contentType?: string }>
+  signUploadToken(payload: Omit<UploadTokenPayload, 'exp'>, ttlSeconds?: number): string
+  verifyUploadToken(token: string, expectedUserId: string): UploadTokenPayload
 }
 
 export interface NotifierPort {

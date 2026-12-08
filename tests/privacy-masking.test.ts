@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { CSR_CATEGORY_CODES, type PublicLazisContributionItem, type PublicTeacherSubsidyItem } from '../shared/types/csr'
+import {
+  CSR_CATEGORY_CODES,
+  type PublicLazisContributionItem,
+  type PublicStudentScholarshipItem,
+  type PublicTeacherSubsidyItem,
+} from '../shared/types/csr'
 import { maskPersonalName, redactReceiptRef } from '../shared/utils/formatters'
 import { createContainer, type CsrContainer } from '../server/utils/container'
 
@@ -55,11 +60,12 @@ describe('UU PDP Privacy Masking & Public Zero-PII Guarantees', () => {
     const CANARY_TEACHER_NAME = 'Hendra Kusuma Pradipta'
     const CANARY_MONTHLY_AMOUNT = 2345678
     const CANARY_RECEIPT_REF = 'LAZIS-2026-987654321'
+    const CANARY_STUDENT_NAME = 'Dharma Putra Mahendra'
 
     beforeAll(async () => {
       tmpStorageDir = mkdtempSync(join(tmpdir(), 'csr-privacy-test-'))
       container = await createContainer({
-        dbPath: ':memory:',
+        memory: true,
         storageDir: tmpStorageDir,
         seed: true,
         seedCredentials: {
@@ -110,16 +116,40 @@ describe('UU PDP Privacy Masking & Public Zero-PII Guarantees', () => {
           isVerified: true,
         },
       })
+
+      // Insert a canary STUDENT_SCHOLARSHIP record: name must be masked while nominal & level are public
+      await container.adminService.createRecord(admin, {
+        categoryCode: 'STUDENT_SCHOLARSHIP',
+        title: 'Beasiswa Doktoral Canary Pendidikan Digital',
+        description: 'Program beasiswa S3 untuk pengujian penyamaran nama dan transparansi nominal.',
+        region: 'Kota Surabaya',
+        year: 2026,
+        status: 'PUBLISHED',
+        totalBeneficiaries: 1,
+        detail: {
+          honorific: 'Sdr.',
+          studentFullName: CANARY_STUDENT_NAME,
+          universityName: 'ITS Surabaya',
+          studyProgram: 'Teknik Informatika',
+          educationLevel: 'S3',
+          fundingType: 'PER_SEMESTER',
+          amountIdr: 7500000,
+          semesterCount: 4,
+          academicPeriod: 'Tahun Akademik 2025/2026',
+          scholarshipStatus: 'AKTIF',
+        },
+      })
     })
 
-    afterAll(() => {
-      container.close()
+    afterAll(async () => {
+      await container.close()
       rmSync(tmpStorageDir, { recursive: true, force: true })
     })
 
     it('never exposes PII keys or raw values across all 5 categories in getPublicCatalog()', async () => {
       const forbiddenKeys = [
         'teacherFullName',
+        'studentFullName',
         'monthlyAmountIdr',
         'receiptReference',
         'phone',
@@ -150,6 +180,7 @@ describe('UU PDP Privacy Masking & Public Zero-PII Guarantees', () => {
 
         const serialized = JSON.stringify(result.items)
         expect(serialized).not.toContain(CANARY_TEACHER_NAME)
+        expect(serialized).not.toContain(CANARY_STUDENT_NAME)
         expect(serialized).not.toContain(String(CANARY_MONTHLY_AMOUNT))
         expect(serialized).not.toContain(CANARY_RECEIPT_REF)
 
@@ -180,6 +211,18 @@ describe('UU PDP Privacy Masking & Public Zero-PII Guarantees', () => {
       ).items as PublicLazisContributionItem[]
       expect(lazisItems).toHaveLength(1)
       expect(lazisItems[0]?.redactedReceiptRef).toBe('LAZIS-2026-****321')
+
+      const scholarshipItems = (
+        await container.publicCatalogService.getPublicCatalog({
+          category: 'STUDENT_SCHOLARSHIP',
+          q: 'Canary',
+        })
+      ).items as PublicStudentScholarshipItem[]
+      expect(scholarshipItems).toHaveLength(1)
+      expect(scholarshipItems[0]?.maskedStudentName).toBe('Sdr. D. P. M***')
+      expect(scholarshipItems[0]?.educationLevel).toBe('S3')
+      expect(scholarshipItems[0]?.amountIdr).toBe(7500000)
+      expect(scholarshipItems[0]?.totalDisbursedIdr).toBe(30000000)
     })
 
     it('never leaks PII or raw sensitive fields in exportPublicCsv()', async () => {
@@ -188,12 +231,14 @@ describe('UU PDP Privacy Masking & Public Zero-PII Guarantees', () => {
       // Starts with UTF-8 BOM
       expect(csv.startsWith('\uFEFF')).toBe(true)
 
-      // Contains masked teacher name & redacted receipt ref
+      // Contains masked teacher name, masked student name & redacted receipt ref
       expect(csv).toContain('Bpk. H. K. P***')
+      expect(csv).toContain('Sdr. D. P. M***')
       expect(csv).toContain('LAZIS-2026-****321')
 
       // Never contains raw canary PII
       expect(csv).not.toContain(CANARY_TEACHER_NAME)
+      expect(csv).not.toContain(CANARY_STUDENT_NAME)
       expect(csv).not.toContain(String(CANARY_MONTHLY_AMOUNT))
       expect(csv).not.toContain(CANARY_RECEIPT_REF)
 

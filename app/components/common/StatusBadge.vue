@@ -16,6 +16,7 @@ const props = withDefaults(
 const DEFAULT_LABELS: Record<string, string> = {
   PUBLISHED: 'Dipublikasikan',
   AKTIF: 'Aktif',
+  LULUS: 'Lulus',
   SELESAI: 'Selesai',
   APPROVED: 'Disetujui',
   FUNDS_RELEASED: 'Dana cair · unggah bukti',
@@ -40,6 +41,7 @@ const DEFAULT_LABELS: Record<string, string> = {
 const EMERALD_STATUSES = new Set([
   'PUBLISHED',
   'AKTIF',
+  'LULUS',
   'SELESAI',
   'APPROVED',
   'DISBURSED',

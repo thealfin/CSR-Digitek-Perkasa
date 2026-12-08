@@ -133,7 +133,7 @@ export class MealScheduleHandler
       plannedPortions: planned,
       realizedPortions: meta.realizedPortions ?? planned,
       scheduleStatus: meta.scheduleStatus || 'SELESAI',
-      documentationUrl: meta.documentationUrl ?? '/images/nasi-kotak-jumat.png',
+      documentationUrl: meta.documentationUrl ?? null,
     })
   }
 }

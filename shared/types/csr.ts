@@ -13,6 +13,7 @@ export type ApplicantType =
 
 export type CsrCategoryCode =
   | 'TEACHER_SUBSIDY'
+  | 'STUDENT_SCHOLARSHIP'
   | 'SARPRAS_ASSET'
   | 'MEAL_SCHEDULE'
   | 'QURBAN_ANIMAL'
@@ -42,6 +43,9 @@ export type AttachmentKind =
 export type AttachmentVisibility = 'PUBLIC' | 'PRIVATE'
 
 export type TeacherSubsidyStatus = 'AKTIF' | 'SELESAI'
+export type EducationLevel = 'D3' | 'D4' | 'S1' | 'S2' | 'S3'
+export type ScholarshipFundingType = 'LUMP_SUM' | 'PER_SEMESTER'
+export type ScholarshipStatus = 'AKTIF' | 'LULUS' | 'SELESAI'
 export type MealScheduleStatus = 'AKAN_DATANG' | 'BERLANGSUNG' | 'SELESAI'
 export type QurbanAnimalType = 'SAPI' | 'KAMBING' | 'DOMBA'
 export type SarprasCondition = 'BARU' | 'BAIK' | 'RENOVASI_SELESAI'
@@ -99,6 +103,22 @@ export interface TeacherSubsidyDetail {
   monthlyAmountIdr: number // PRIVATE — never exposed per-individual publicly
 }
 
+export interface StudentScholarshipDetail {
+  recordId: string
+  honorific: string // e.g. 'Sdr.', 'Sdri.', 'Bpk.', 'Ibu'
+  studentFullName: string // PRIVATE — masked via UU PDP on public output
+  universityName: string
+  studyProgram: string
+  educationLevel: EducationLevel
+  fundingType: ScholarshipFundingType
+  amountIdr: number // Nominal sekaligus (LUMP_SUM) atau nominal per semester (PER_SEMESTER)
+  semesterCount: number // 1 untuk LUMP_SUM, >= 1 untuk PER_SEMESTER
+  totalDisbursedIdr: number // amountIdr * semesterCount (PER_SEMESTER) atau amountIdr (LUMP_SUM)
+  academicPeriod: string
+  scholarshipStatus: ScholarshipStatus
+  documentationUrl: string | null
+}
+
 export interface SarprasAssetDetail extends PhysicalAssetItem {
   recordId: string
   assetCategory: string
@@ -138,6 +158,7 @@ export interface LazisContributionDetail extends MonetaryContribution {
 
 export interface CsrCategoryDetailMap {
   TEACHER_SUBSIDY: TeacherSubsidyDetail
+  STUDENT_SCHOLARSHIP: StudentScholarshipDetail
   SARPRAS_ASSET: SarprasAssetDetail
   MEAL_SCHEDULE: MealScheduleDetail
   QURBAN_ANIMAL: QurbanAnimalDetail
@@ -189,6 +210,21 @@ export interface PublicTeacherSubsidyItem extends PublicCsrBase {
   subsidyScheme: string
 }
 
+export interface PublicStudentScholarshipItem extends PublicCsrBase {
+  categoryCode: 'STUDENT_SCHOLARSHIP'
+  maskedStudentName: string
+  universityName: string
+  studyProgram: string
+  educationLevel: EducationLevel
+  fundingType: ScholarshipFundingType
+  amountIdr: number
+  semesterCount: number
+  totalDisbursedIdr: number
+  academicPeriod: string
+  scholarshipStatus: ScholarshipStatus
+  documentationUrl: string | null
+}
+
 export interface PublicSarprasAssetItem extends PublicCsrBase, PhysicalAssetItem {
   categoryCode: 'SARPRAS_ASSET'
   assetCategory: string
@@ -228,6 +264,7 @@ export interface PublicLazisContributionItem extends PublicCsrBase, MonetaryCont
 
 export type PublicCsrItem =
   | PublicTeacherSubsidyItem
+  | PublicStudentScholarshipItem
   | PublicSarprasAssetItem
   | PublicMealScheduleItem
   | PublicQurbanAnimalItem
@@ -235,6 +272,7 @@ export type PublicCsrItem =
 
 export interface PublicImpactMetrics {
   totalSubsidizedTeachers: number
+  totalScholarshipRecipients: number
   totalSarprasUnits: number
   totalMealPortions: number
   totalQurbanAnimals: number
@@ -391,6 +429,17 @@ export const CSR_CATEGORIES: Record<CsrCategoryCode, CsrCategoryMeta> = {
     softBgClass: 'bg-sky-50 border-sky-200',
     unitLabel: 'Pengajar',
   },
+  STUDENT_SCHOLARSHIP: {
+    code: 'STUDENT_SCHOLARSHIP',
+    label: 'Beasiswa Mahasiswa',
+    shortLabel: 'Beasiswa',
+    description:
+      'Bantuan biaya pendidikan tinggi (D3, D4, S1, S2, hingga S3) dengan skema nominal sekaligus maupun per semester.',
+    icon: 'Award',
+    accentClass: 'text-cyan-700',
+    softBgClass: 'bg-cyan-50 border-cyan-200',
+    unitLabel: 'Mahasiswa',
+  },
   SARPRAS_ASSET: {
     code: 'SARPRAS_ASSET',
     label: 'Sarana & Prasarana Pendidikan',
@@ -439,11 +488,27 @@ export const CSR_CATEGORIES: Record<CsrCategoryCode, CsrCategoryMeta> = {
 
 export const CSR_CATEGORY_CODES: readonly CsrCategoryCode[] = [
   'TEACHER_SUBSIDY',
+  'STUDENT_SCHOLARSHIP',
   'SARPRAS_ASSET',
   'MEAL_SCHEDULE',
   'QURBAN_ANIMAL',
   'LAZIS_CONTRIBUTION',
 ] as const
+
+export const EDUCATION_LEVELS: readonly EducationLevel[] = ['D3', 'D4', 'S1', 'S2', 'S3'] as const
+
+export const EDUCATION_LEVEL_LABELS: Record<EducationLevel, string> = {
+  D3: 'Diploma 3 (D3)',
+  D4: 'Sarjana Terapan (D4)',
+  S1: 'Sarjana (S1)',
+  S2: 'Magister (S2)',
+  S3: 'Doktor (S3)',
+}
+
+export const SCHOLARSHIP_FUNDING_LABELS: Record<ScholarshipFundingType, string> = {
+  LUMP_SUM: 'Nominal Sekaligus',
+  PER_SEMESTER: 'Per Semester',
+}
 
 export const APPLICANT_TYPE_LABELS: Record<ApplicantType, string> = {
   PERORANGAN: 'Perorangan',

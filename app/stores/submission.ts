@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import type { CsrCategoryCode, CsrSubmissionDto } from '#shared/types/csr'
+import type { AttachmentKind, CsrCategoryCode, CsrSubmissionDto } from '#shared/types/csr'
+import { uploadFileDirectToR2 } from '~/utils/directUpload'
 
 export interface SubmissionFormPayload {
   categoryCode: CsrCategoryCode
@@ -12,6 +13,7 @@ export interface SubmissionFormPayload {
   requestedQuantity: number
   targetBeneficiaries: number
   beneficiaryGroup: string
+  categoryMetadata?: Record<string, unknown>
   submitNow: boolean
   revisionNote?: string
   proposalFile?: File | null
@@ -57,12 +59,14 @@ function extractApiError(err: unknown, fallback: string): string {
   return fallback
 }
 
-function buildSubmissionFormData(payload: SubmissionFormPayload): FormData {
+function buildSubmissionFormData(
+  payload: SubmissionFormPayload,
+  multipartFiles: Array<{ field: 'proposal' | 'fieldPhoto' | 'identityDoc'; file: File }>,
+): FormData {
   const fd = new FormData()
   fd.append('categoryCode', payload.categoryCode)
   fd.append('organizationName', payload.organizationName.trim())
   fd.append('title', payload.title.trim())
-  // Send both aliases so FormData matches API contract seamlessly
   fd.append('description', payload.description.trim())
   fd.append('background', payload.description.trim())
   fd.append('region', payload.region.trim())
@@ -72,20 +76,74 @@ function buildSubmissionFormData(payload: SubmissionFormPayload): FormData {
   fd.append('requestedQuantity', String(Math.max(1, Math.round(payload.requestedQuantity || 1))))
   fd.append('targetBeneficiaries', String(Math.max(1, Math.round(payload.targetBeneficiaries || 1))))
   fd.append('beneficiaryGroup', payload.beneficiaryGroup.trim())
+  if (payload.categoryMetadata && Object.keys(payload.categoryMetadata).length > 0) {
+    fd.append('categoryMetadata', JSON.stringify(payload.categoryMetadata))
+  }
   fd.append('submitNow', payload.submitNow ? 'true' : 'false')
   if (payload.revisionNote?.trim()) {
     fd.append('revisionNote', payload.revisionNote.trim())
   }
-  if (payload.proposalFile) {
-    fd.append('proposal', payload.proposalFile)
-  }
-  if (payload.fieldPhotoFile) {
-    fd.append('fieldPhoto', payload.fieldPhotoFile)
-  }
-  if (payload.identityDocFile) {
-    fd.append('identityDoc', payload.identityDocFile)
+  for (const item of multipartFiles) {
+    fd.append(item.field, item.file)
   }
   return fd
+}
+
+async function prepareSubmissionBody(
+  payload: SubmissionFormPayload,
+): Promise<FormData | Record<string, unknown>> {
+  const candidates: Array<{
+    field: 'proposal' | 'fieldPhoto' | 'identityDoc'
+    kind: AttachmentKind
+    file: File
+  }> = []
+  if (payload.proposalFile) {
+    candidates.push({ field: 'proposal', kind: 'PROPOSAL', file: payload.proposalFile })
+  }
+  if (payload.fieldPhotoFile) {
+    candidates.push({ field: 'fieldPhoto', kind: 'FIELD_PHOTO', file: payload.fieldPhotoFile })
+  }
+  if (payload.identityDocFile) {
+    candidates.push({ field: 'identityDoc', kind: 'IDENTITY_DOC', file: payload.identityDocFile })
+  }
+
+  const uploadTokens: string[] = []
+  const multipartFiles: Array<{ field: 'proposal' | 'fieldPhoto' | 'identityDoc'; file: File }> = []
+
+  for (const item of candidates) {
+    const uploaded = await uploadFileDirectToR2(item.file, {
+      kind: item.kind,
+      ownerType: 'SUBMISSION',
+    })
+    if (uploaded.mode === 'r2') {
+      uploadTokens.push(uploaded.uploadToken)
+    } else {
+      multipartFiles.push({ field: item.field, file: uploaded.file })
+    }
+  }
+
+  if (multipartFiles.length > 0) {
+    return buildSubmissionFormData(payload, multipartFiles)
+  }
+
+  return {
+    categoryCode: payload.categoryCode,
+    organizationName: payload.organizationName.trim(),
+    title: payload.title.trim(),
+    description: payload.description.trim(),
+    background: payload.description.trim(),
+    region: payload.region.trim(),
+    fullAddress: payload.fullAddress.trim(),
+    location: payload.fullAddress.trim(),
+    requestedAmountIdr: Math.max(0, Math.round(payload.requestedAmountIdr || 0)),
+    requestedQuantity: Math.max(1, Math.round(payload.requestedQuantity || 1)),
+    targetBeneficiaries: Math.max(1, Math.round(payload.targetBeneficiaries || 1)),
+    beneficiaryGroup: payload.beneficiaryGroup.trim(),
+    categoryMetadata: payload.categoryMetadata ?? {},
+    submitNow: payload.submitNow,
+    revisionNote: payload.revisionNote?.trim() || undefined,
+    uploadTokens,
+  }
 }
 
 export const useSubmissionStore = defineStore('submission', () => {
@@ -165,10 +223,10 @@ export const useSubmissionStore = defineStore('submission', () => {
     error.value = null
     successMessage.value = null
     try {
-      const fd = buildSubmissionFormData(payload)
+      const body = await prepareSubmissionBody(payload)
       const res = await $fetch<{ submission: CsrSubmissionDto }>('/api/submissions', {
         method: 'POST',
-        body: fd,
+        body,
       })
       upsertSubmission(res.submission)
       successMessage.value = payload.submitNow
@@ -191,10 +249,10 @@ export const useSubmissionStore = defineStore('submission', () => {
     error.value = null
     successMessage.value = null
     try {
-      const fd = buildSubmissionFormData(payload)
+      const body = await prepareSubmissionBody(payload)
       const res = await $fetch<{ submission: CsrSubmissionDto }>(`/api/submissions/${id}`, {
         method: 'PATCH',
-        body: fd,
+        body,
       })
       upsertSubmission(res.submission)
       successMessage.value = payload.submitNow
@@ -218,19 +276,43 @@ export const useSubmissionStore = defineStore('submission', () => {
     error.value = null
     successMessage.value = null
     try {
-      const fd = new FormData()
+      const uploadTokens: string[] = []
+      const multipartFiles: File[] = []
+
       for (const file of files) {
-        fd.append('proof', file)
+        const uploaded = await uploadFileDirectToR2(file, {
+          kind: 'HANDOVER_PROOF',
+          ownerType: 'SUBMISSION',
+        })
+        if (uploaded.mode === 'r2') {
+          uploadTokens.push(uploaded.uploadToken)
+        } else {
+          multipartFiles.push(uploaded.file)
+        }
       }
-      if (note?.trim()) {
-        fd.append('note', note.trim())
+
+      let body: FormData | Record<string, unknown>
+      if (multipartFiles.length > 0) {
+        const fd = new FormData()
+        for (const file of multipartFiles) {
+          fd.append('proof', file)
+        }
+        if (note?.trim()) {
+          fd.append('note', note.trim())
+        }
+        body = fd
+      } else {
+        body = {
+          uploadTokens,
+          note: note?.trim() || undefined,
+        }
       }
 
       const res = await $fetch<{ submission: CsrSubmissionDto }>(
         `/api/submissions/${id}/handover-proof`,
         {
           method: 'POST',
-          body: fd,
+          body,
         },
       )
       upsertSubmission(res.submission)

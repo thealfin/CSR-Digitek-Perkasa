@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ArrowLeft, CheckCircle2, Download, Plus, Smartphone, WifiOff, X } from 'lucide-vue-next'
+import { CheckCircle2, Download, Plus, Smartphone, WifiOff, X } from 'lucide-vue-next'
+import BrandArrowIcon from '~/components/common/BrandArrowIcon.vue'
 import SubmissionFormCard from '~/components/applicant/SubmissionFormCard.vue'
 import SubmissionHistoryList from '~/components/applicant/SubmissionHistoryList.vue'
 import SubmissionStatusTracker from '~/components/applicant/SubmissionStatusTracker.vue'
@@ -7,6 +8,12 @@ import {
   clearOfflineSubmissionDraft,
   useOnlineStatus,
 } from '~/composables/useOfflineSubmissionDraft'
+import {
+  isBrowserReloadNavigation,
+  loadPageCheckpoint,
+  savePageCheckpoint,
+  useScrollCheckpoint,
+} from '~/composables/usePageCheckpoint'
 import { usePwaInstall } from '~/composables/usePwaInstall'
 import { useAuthStore } from '~/stores/auth'
 import { useSubmissionStore, type SubmissionFormPayload } from '~/stores/submission'
@@ -44,6 +51,61 @@ const viewMode = ref<'list' | 'form'>('list')
 const editingSubmission = ref<CsrSubmissionDto | null>(null)
 const signingAttachmentId = ref<string | null>(null)
 const previewError = ref<string | null>(null)
+const { restoreScrollCheckpoint } = useScrollCheckpoint(() => '/pengajuan')
+
+interface PengajuanCheckpoint {
+  viewMode: 'list' | 'form'
+  selectedSubmissionId: string | null
+  editingSubmissionId: string | null
+}
+
+function getPengajuanCheckpointKey(): string | null {
+  return authStore.user?.id ? `pengajuan:${authStore.user.id}` : null
+}
+
+function persistPengajuanCheckpoint() {
+  if (!import.meta.client) return
+  const key = getPengajuanCheckpointKey()
+  if (!key) return
+  savePageCheckpoint<PengajuanCheckpoint>(
+    key,
+    {
+      viewMode: viewMode.value,
+      selectedSubmissionId: submissionStore.selectedSubmission?.id ?? null,
+      editingSubmissionId: editingSubmission.value?.id ?? null,
+    },
+    { userScoped: true },
+  )
+}
+
+function restorePengajuanCheckpoint() {
+  if (!import.meta.client) return
+  const key = getPengajuanCheckpointKey()
+  if (!key) return
+  const saved = loadPageCheckpoint<PengajuanCheckpoint>(key, { userScoped: true })
+  if (!saved) return
+  if (
+    saved.selectedSubmissionId &&
+    submissionStore.submissions.some((s) => s.id === saved.selectedSubmissionId)
+  ) {
+    submissionStore.selectSubmission(saved.selectedSubmissionId)
+  }
+  if (saved.viewMode === 'form') {
+    if (saved.editingSubmissionId) {
+      const target = submissionStore.submissions.find((s) => s.id === saved.editingSubmissionId)
+      if (target) {
+        editingSubmission.value = target
+        viewMode.value = 'form'
+      }
+    } else {
+      editingSubmission.value = null
+      viewMode.value = 'form'
+    }
+  } else {
+    editingSubmission.value = null
+    viewMode.value = 'list'
+  }
+}
 
 await useAsyncData('pengajuan-init', async () => {
   if (!authStore.initialized) {
@@ -55,6 +117,15 @@ await useAsyncData('pengajuan-init', async () => {
   return true
 })
 
+onMounted(() => {
+  if (authStore.isAuthenticated) {
+    restorePengajuanCheckpoint()
+  }
+  if (isBrowserReloadNavigation()) {
+    restoreScrollCheckpoint()
+  }
+})
+
 watch(
   () => authStore.user?.id,
   async (newUserId) => {
@@ -63,6 +134,7 @@ watch(
     submissionStore.clearFeedback()
     if (newUserId) {
       await submissionStore.fetchMine()
+      restorePengajuanCheckpoint()
     } else {
       submissionStore.reset()
     }
@@ -73,16 +145,19 @@ function handleStartNew() {
   editingSubmission.value = null
   viewMode.value = 'form'
   submissionStore.clearFeedback()
+  persistPengajuanCheckpoint()
 }
 
 function handleBackToList() {
   editingSubmission.value = null
   viewMode.value = 'list'
   submissionStore.clearFeedback()
+  persistPengajuanCheckpoint()
 }
 
 function handleSelectSubmission(submission: CsrSubmissionDto) {
   submissionStore.selectSubmission(submission.id)
+  persistPengajuanCheckpoint()
 }
 
 function handleEditOrRevise(submission: CsrSubmissionDto) {
@@ -90,6 +165,7 @@ function handleEditOrRevise(submission: CsrSubmissionDto) {
   editingSubmission.value = submission
   viewMode.value = 'form'
   submissionStore.clearFeedback()
+  persistPengajuanCheckpoint()
 }
 
 async function handleSubmitForm(payload: SubmissionFormPayload, editingId?: string) {
@@ -103,6 +179,7 @@ async function handleSubmitForm(payload: SubmissionFormPayload, editingId?: stri
     }
     editingSubmission.value = null
     viewMode.value = 'list'
+    persistPengajuanCheckpoint()
   }
 }
 
@@ -141,11 +218,11 @@ async function handlePreviewAttachment(attachment: CsrMediaAttachmentDto) {
   <div class="mx-auto w-full min-w-0 max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
     <!-- Guest Gate -->
     <section v-if="!authStore.isAuthenticated" class="mx-auto max-w-xl">
-      <div class="rounded-xl border border-border bg-surface p-6 sm:p-8">
-        <p class="text-xs font-medium text-brand-hover">
+      <div class="rounded-xl border border-border border-t-2 border-t-navy-800 bg-surface p-6 sm:p-8">
+        <p class="text-xs font-medium text-cyan-ink">
           Layanan pengajuan CSR
         </p>
-        <h1 class="mt-2 font-display text-2xl font-semibold text-ink">
+        <h1 class="mt-2 font-display text-2xl font-semibold text-navy-900">
           Ajukan permohonan bantuan CSR secara langsung
         </h1>
         <p class="mt-2.5 text-sm leading-relaxed text-ink-muted">
@@ -155,13 +232,13 @@ async function handlePreviewAttachment(attachment: CsrMediaAttachmentDto) {
         <div class="mt-6 flex flex-wrap items-center gap-3">
           <NuxtLink
             to="/masuk?redirect=/pengajuan"
-            class="inline-flex items-center justify-center rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-hover"
+            class="inline-flex items-center justify-center rounded-lg bg-navy-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-navy-900"
           >
             Masuk ke akun
           </NuxtLink>
           <NuxtLink
             to="/daftar"
-            class="inline-flex items-center justify-center rounded-lg border border-border bg-surface px-4 py-2.5 text-sm font-medium text-ink hover:bg-subtle"
+            class="inline-flex items-center justify-center rounded-lg border border-navy-800/25 bg-surface px-4 py-2.5 text-sm font-medium text-navy-900 hover:bg-navy-900/[0.04]"
           >
             Buat akun pemohon
           </NuxtLink>
@@ -183,7 +260,7 @@ async function handlePreviewAttachment(attachment: CsrMediaAttachmentDto) {
       <!-- Clean Page Header -->
       <header class="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div class="min-w-0">
-          <h1 class="font-display text-2xl font-semibold text-ink">
+          <h1 class="font-display text-2xl font-semibold text-navy-900">
             Pengajuan CSR
           </h1>
           <p class="mt-1 text-sm text-ink-muted">
@@ -223,7 +300,7 @@ async function handlePreviewAttachment(attachment: CsrMediaAttachmentDto) {
           <button
             v-if="viewMode === 'list'"
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-navy-800 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-navy-900"
             @click="handleStartNew"
           >
             <Plus class="h-4 w-4" />
@@ -233,10 +310,10 @@ async function handlePreviewAttachment(attachment: CsrMediaAttachmentDto) {
           <button
             v-else
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-subtle"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-navy-800/25 bg-surface px-3.5 py-2 text-sm font-medium text-navy-900 transition-colors hover:bg-navy-900/[0.04]"
             @click="handleBackToList"
           >
-            <ArrowLeft class="h-4 w-4" />
+            <BrandArrowIcon direction="left" variant="navy" class="h-4 w-4" />
             <span>Kembali ke daftar</span>
           </button>
         </div>

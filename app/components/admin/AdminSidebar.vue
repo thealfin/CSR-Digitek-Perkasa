@@ -65,12 +65,16 @@ const navItems = computed(() => [
         class="-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-xs font-medium whitespace-nowrap"
         :class="
           activeTab === item.key
-            ? 'border-brand text-ink'
-            : 'border-transparent text-ink-muted hover:text-ink'
+            ? 'border-navy-900 text-navy-900 font-semibold'
+            : 'border-transparent text-ink-muted hover:text-navy-800'
         "
         @click="emit('selectTab', item.key)"
       >
-        <component :is="item.icon" class="h-4 w-4 text-ink-subtle" />
+        <component
+          :is="item.icon"
+          class="h-4 w-4"
+          :class="activeTab === item.key ? 'text-cyan-ink' : 'text-ink-subtle'"
+        />
         <span>{{ item.shortLabel }}</span>
         <span
           v-if="item.count !== null && item.count > 0"
@@ -97,11 +101,11 @@ const navItems = computed(() => [
           v-for="item in navItems"
           :key="item.key"
           type="button"
-          class="flex h-9 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-sm font-medium"
+          class="flex h-9 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-sm font-medium transition-colors"
           :class="
             activeTab === item.key
-              ? 'bg-subtle text-ink'
-              : 'text-ink-muted hover:bg-canvas hover:text-ink'
+              ? 'bg-navy-900 text-white'
+              : 'text-ink-muted hover:bg-navy-900/[0.04] hover:text-navy-900'
           "
           @click="emit('selectTab', item.key)"
         >
@@ -109,14 +113,15 @@ const navItems = computed(() => [
             <component
               :is="item.icon"
               class="h-4 w-4 shrink-0"
-              :class="activeTab === item.key ? 'text-brand' : 'text-ink-subtle'"
+              :class="activeTab === item.key ? 'text-cyan' : 'text-ink-subtle'"
             />
             <span>{{ item.label }}</span>
           </span>
 
           <span
             v-if="item.count !== null"
-            class="font-mono text-xs text-ink-subtle tabular-nums"
+            class="font-mono text-xs tabular-nums"
+            :class="activeTab === item.key ? 'text-cyan' : 'text-ink-subtle'"
           >
             {{ item.count }}
           </span>

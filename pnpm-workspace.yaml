@@ -1,3 +1,7 @@
 allowBuilds:
-  better-sqlite3: true
   esbuild: true
+  sharp: true
+
+peerDependencyRules:
+  allowedVersions:
+    "@nuxt/cli>@nuxt/schema": "3"

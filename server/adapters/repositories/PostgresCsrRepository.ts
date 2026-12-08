@@ -7,6 +7,7 @@ import {
   csrQurbanAnimals,
   csrRecords,
   csrSarprasAssets,
+  csrStudentScholarships,
   csrSubmissionLogs,
   csrSubmissions,
   csrTeacherSubsidies,
@@ -31,6 +32,7 @@ import type {
   QurbanAnimalDetail,
   RecordPublishStatus,
   SarprasAssetDetail,
+  StudentScholarshipDetail,
   SubmissionStatus,
   TeacherSubsidyDetail,
   UserRole,
@@ -71,6 +73,7 @@ interface SubmissionJoinRow {
 function mapUserRow(row: UserRow): StoredUserRecord {
   return {
     id: row.id,
+    neonAuthUserId: row.neonAuthUserId ?? null,
     fullName: row.fullName,
     email: row.email,
     phone: row.phone,
@@ -95,14 +98,14 @@ function mapAttachmentRow(row: AttachmentRow): CsrMediaAttachmentDto {
     originalFilename: row.originalFilename,
     fileKey: row.fileKey,
     mimeType: row.mimeType,
-    sizeBytes: row.sizeBytes,
+    sizeBytes: Number(row.sizeBytes),
     uploadedBy: row.uploadedBy,
     createdAt: row.createdAt,
     publicUrl: row.visibility === 'PUBLIC' ? buildMediaSlugPath(row.id, row.createdAt) : null,
   }
 }
 
-export class SqliteCsrRepository
+export class PostgresCsrRepository
   implements
     PublicCsrReaderPort,
     ApplicantSubmissionPort,
@@ -110,10 +113,6 @@ export class SqliteCsrRepository
     UserAccountPort
 {
   constructor(private readonly db: DrizzleDatabase) {}
-
-  // ============================================================================
-  // Detail Extension Helpers
-  // ============================================================================
 
   private async insertDetailRow<C extends CsrCategoryCode>(
     executor: DrizzleDatabase,
@@ -124,89 +123,93 @@ export class SqliteCsrRepository
     switch (categoryCode) {
       case 'TEACHER_SUBSIDY': {
         const d = detail as Omit<TeacherSubsidyDetail, 'recordId'>
-        await executor
-          .insert(csrTeacherSubsidies)
-          .values({
-            recordId,
-            honorific: d.honorific,
-            teacherFullName: d.teacherFullName,
-            institutionName: d.institutionName,
-            teachingField: d.teachingField,
-            subsidyPeriod: d.subsidyPeriod,
-            subsidyStatus: d.subsidyStatus,
-            subsidyScheme: d.subsidyScheme,
-            monthlyAmountIdr: d.monthlyAmountIdr,
-          })
-          .run()
+        await executor.insert(csrTeacherSubsidies).values({
+          recordId,
+          honorific: d.honorific,
+          teacherFullName: d.teacherFullName,
+          institutionName: d.institutionName,
+          teachingField: d.teachingField,
+          subsidyPeriod: d.subsidyPeriod,
+          subsidyStatus: d.subsidyStatus,
+          subsidyScheme: d.subsidyScheme,
+          monthlyAmountIdr: d.monthlyAmountIdr,
+        })
+        return
+      }
+      case 'STUDENT_SCHOLARSHIP': {
+        const d = detail as Omit<StudentScholarshipDetail, 'recordId'>
+        await executor.insert(csrStudentScholarships).values({
+          recordId,
+          honorific: d.honorific,
+          studentFullName: d.studentFullName,
+          universityName: d.universityName,
+          studyProgram: d.studyProgram,
+          educationLevel: d.educationLevel,
+          fundingType: d.fundingType,
+          amountIdr: d.amountIdr,
+          semesterCount: d.semesterCount,
+          totalDisbursedIdr: d.totalDisbursedIdr,
+          academicPeriod: d.academicPeriod,
+          scholarshipStatus: d.scholarshipStatus,
+          documentationUrl: d.documentationUrl,
+        })
         return
       }
       case 'SARPRAS_ASSET': {
         const d = detail as Omit<SarprasAssetDetail, 'recordId'>
-        await executor
-          .insert(csrSarprasAssets)
-          .values({
-            recordId,
-            itemName: d.itemName,
-            unitCount: d.unitCount,
-            assetCategory: d.assetCategory,
-            recipientInstitution: d.recipientInstitution,
-            handoverDate: d.handoverDate,
-            conditionStatus: d.conditionStatus,
-            documentationUrl: d.documentationUrl,
-          })
-          .run()
+        await executor.insert(csrSarprasAssets).values({
+          recordId,
+          itemName: d.itemName,
+          unitCount: d.unitCount,
+          assetCategory: d.assetCategory,
+          recipientInstitution: d.recipientInstitution,
+          handoverDate: d.handoverDate,
+          conditionStatus: d.conditionStatus,
+          documentationUrl: d.documentationUrl,
+        })
         return
       }
       case 'MEAL_SCHEDULE': {
         const d = detail as Omit<MealScheduleDetail, 'recordId'>
-        await executor
-          .insert(csrMealSchedules)
-          .values({
-            recordId,
-            batchName: d.batchName,
-            scheduledDate: d.scheduledDate,
-            scheduledTime: d.scheduledTime,
-            distributionPoint: d.distributionPoint,
-            targetAudience: d.targetAudience,
-            plannedPortions: d.plannedPortions,
-            realizedPortions: d.realizedPortions,
-            scheduleStatus: d.scheduleStatus,
-            documentationUrl: d.documentationUrl,
-          })
-          .run()
+        await executor.insert(csrMealSchedules).values({
+          recordId,
+          batchName: d.batchName,
+          scheduledDate: d.scheduledDate,
+          scheduledTime: d.scheduledTime,
+          distributionPoint: d.distributionPoint,
+          targetAudience: d.targetAudience,
+          plannedPortions: d.plannedPortions,
+          realizedPortions: d.realizedPortions,
+          scheduleStatus: d.scheduleStatus,
+          documentationUrl: d.documentationUrl,
+        })
         return
       }
       case 'QURBAN_ANIMAL': {
         const d = detail as Omit<QurbanAnimalDetail, 'recordId'>
-        await executor
-          .insert(csrQurbanAnimals)
-          .values({
-            recordId,
-            hijriYear: d.hijriYear,
-            animalType: d.animalType,
-            animalCount: d.animalCount,
-            weightClass: d.weightClass,
-            distributionLocation: d.distributionLocation,
-            estimatedPackages: d.estimatedPackages,
-            documentationUrl: d.documentationUrl,
-          })
-          .run()
+        await executor.insert(csrQurbanAnimals).values({
+          recordId,
+          hijriYear: d.hijriYear,
+          animalType: d.animalType,
+          animalCount: d.animalCount,
+          weightClass: d.weightClass,
+          distributionLocation: d.distributionLocation,
+          estimatedPackages: d.estimatedPackages,
+          documentationUrl: d.documentationUrl,
+        })
         return
       }
       case 'LAZIS_CONTRIBUTION': {
         const d = detail as Omit<LazisContributionDetail, 'recordId'>
-        await executor
-          .insert(csrLazisContributions)
-          .values({
-            recordId,
-            lazisName: d.lazisName,
-            programType: d.programType,
-            amountIdr: d.amountIdr,
-            disbursedAt: d.disbursedAt,
-            receiptReference: d.receiptReference,
-            isVerified: d.isVerified ? 1 : 0,
-          })
-          .run()
+        await executor.insert(csrLazisContributions).values({
+          recordId,
+          lazisName: d.lazisName,
+          programType: d.programType,
+          amountIdr: d.amountIdr,
+          disbursedAt: d.disbursedAt,
+          receiptReference: d.receiptReference,
+          isVerified: d.isVerified ? 1 : 0,
+        })
         return
       }
     }
@@ -220,34 +223,22 @@ export class SqliteCsrRepository
   ): Promise<void> {
     switch (categoryCode) {
       case 'TEACHER_SUBSIDY':
-        await executor
-          .delete(csrTeacherSubsidies)
-          .where(eq(csrTeacherSubsidies.recordId, recordId))
-          .run()
+        await executor.delete(csrTeacherSubsidies).where(eq(csrTeacherSubsidies.recordId, recordId))
+        break
+      case 'STUDENT_SCHOLARSHIP':
+        await executor.delete(csrStudentScholarships).where(eq(csrStudentScholarships.recordId, recordId))
         break
       case 'SARPRAS_ASSET':
-        await executor
-          .delete(csrSarprasAssets)
-          .where(eq(csrSarprasAssets.recordId, recordId))
-          .run()
+        await executor.delete(csrSarprasAssets).where(eq(csrSarprasAssets.recordId, recordId))
         break
       case 'MEAL_SCHEDULE':
-        await executor
-          .delete(csrMealSchedules)
-          .where(eq(csrMealSchedules.recordId, recordId))
-          .run()
+        await executor.delete(csrMealSchedules).where(eq(csrMealSchedules.recordId, recordId))
         break
       case 'QURBAN_ANIMAL':
-        await executor
-          .delete(csrQurbanAnimals)
-          .where(eq(csrQurbanAnimals.recordId, recordId))
-          .run()
+        await executor.delete(csrQurbanAnimals).where(eq(csrQurbanAnimals.recordId, recordId))
         break
       case 'LAZIS_CONTRIBUTION':
-        await executor
-          .delete(csrLazisContributions)
-          .where(eq(csrLazisContributions.recordId, recordId))
-          .run()
+        await executor.delete(csrLazisContributions).where(eq(csrLazisContributions.recordId, recordId))
         break
     }
 
@@ -260,11 +251,11 @@ export class SqliteCsrRepository
   ): Promise<CsrCategoryDetailMap[C] | null> {
     switch (categoryCode) {
       case 'TEACHER_SUBSIDY': {
-        const row = await this.db
+        const [row] = await this.db
           .select()
           .from(csrTeacherSubsidies)
           .where(eq(csrTeacherSubsidies.recordId, recordId))
-          .get()
+          .limit(1)
         if (!row) return null
         return {
           recordId: row.recordId,
@@ -275,20 +266,43 @@ export class SqliteCsrRepository
           subsidyPeriod: row.subsidyPeriod,
           subsidyStatus: row.subsidyStatus as TeacherSubsidyDetail['subsidyStatus'],
           subsidyScheme: row.subsidyScheme,
-          monthlyAmountIdr: row.monthlyAmountIdr,
+          monthlyAmountIdr: Number(row.monthlyAmountIdr),
+        } as CsrCategoryDetailMap[C]
+      }
+      case 'STUDENT_SCHOLARSHIP': {
+        const [row] = await this.db
+          .select()
+          .from(csrStudentScholarships)
+          .where(eq(csrStudentScholarships.recordId, recordId))
+          .limit(1)
+        if (!row) return null
+        return {
+          recordId: row.recordId,
+          honorific: row.honorific,
+          studentFullName: row.studentFullName,
+          universityName: row.universityName,
+          studyProgram: row.studyProgram,
+          educationLevel: row.educationLevel as StudentScholarshipDetail['educationLevel'],
+          fundingType: row.fundingType as StudentScholarshipDetail['fundingType'],
+          amountIdr: Number(row.amountIdr),
+          semesterCount: Number(row.semesterCount),
+          totalDisbursedIdr: Number(row.totalDisbursedIdr),
+          academicPeriod: row.academicPeriod,
+          scholarshipStatus: row.scholarshipStatus as StudentScholarshipDetail['scholarshipStatus'],
+          documentationUrl: row.documentationUrl ?? null,
         } as CsrCategoryDetailMap[C]
       }
       case 'SARPRAS_ASSET': {
-        const row = await this.db
+        const [row] = await this.db
           .select()
           .from(csrSarprasAssets)
           .where(eq(csrSarprasAssets.recordId, recordId))
-          .get()
+          .limit(1)
         if (!row) return null
         return {
           recordId: row.recordId,
           itemName: row.itemName,
-          unitCount: row.unitCount,
+          unitCount: Number(row.unitCount),
           assetCategory: row.assetCategory,
           recipientInstitution: row.recipientInstitution,
           handoverDate: row.handoverDate,
@@ -297,11 +311,11 @@ export class SqliteCsrRepository
         } as CsrCategoryDetailMap[C]
       }
       case 'MEAL_SCHEDULE': {
-        const row = await this.db
+        const [row] = await this.db
           .select()
           .from(csrMealSchedules)
           .where(eq(csrMealSchedules.recordId, recordId))
-          .get()
+          .limit(1)
         if (!row) return null
         return {
           recordId: row.recordId,
@@ -310,42 +324,42 @@ export class SqliteCsrRepository
           scheduledTime: row.scheduledTime,
           distributionPoint: row.distributionPoint,
           targetAudience: row.targetAudience,
-          plannedPortions: row.plannedPortions,
-          realizedPortions: row.realizedPortions,
+          plannedPortions: Number(row.plannedPortions),
+          realizedPortions: Number(row.realizedPortions),
           scheduleStatus: row.scheduleStatus as MealScheduleDetail['scheduleStatus'],
           documentationUrl: row.documentationUrl ?? null,
         } as CsrCategoryDetailMap[C]
       }
       case 'QURBAN_ANIMAL': {
-        const row = await this.db
+        const [row] = await this.db
           .select()
           .from(csrQurbanAnimals)
           .where(eq(csrQurbanAnimals.recordId, recordId))
-          .get()
+          .limit(1)
         if (!row) return null
         return {
           recordId: row.recordId,
           hijriYear: row.hijriYear,
           animalType: row.animalType as QurbanAnimalDetail['animalType'],
-          animalCount: row.animalCount,
+          animalCount: Number(row.animalCount),
           weightClass: row.weightClass,
           distributionLocation: row.distributionLocation,
-          estimatedPackages: row.estimatedPackages,
+          estimatedPackages: Number(row.estimatedPackages),
           documentationUrl: row.documentationUrl ?? null,
         } as CsrCategoryDetailMap[C]
       }
       case 'LAZIS_CONTRIBUTION': {
-        const row = await this.db
+        const [row] = await this.db
           .select()
           .from(csrLazisContributions)
           .where(eq(csrLazisContributions.recordId, recordId))
-          .get()
+          .limit(1)
         if (!row) return null
         return {
           recordId: row.recordId,
           lazisName: row.lazisName,
           programType: row.programType,
-          amountIdr: row.amountIdr,
+          amountIdr: Number(row.amountIdr),
           disbursedAt: row.disbursedAt,
           receiptReference: row.receiptReference,
           isVerified: Boolean(row.isVerified),
@@ -367,9 +381,9 @@ export class SqliteCsrRepository
       title: row.title,
       description: row.description,
       region: row.region,
-      year: row.year,
+      year: Number(row.year),
       status: row.status as RecordPublishStatus,
-      totalBeneficiaries: row.totalBeneficiaries,
+      totalBeneficiaries: Number(row.totalBeneficiaries),
       coverImageUrl: row.coverImageUrl,
       publishedAt: row.publishedAt,
       createdBy: row.createdBy,
@@ -399,8 +413,7 @@ export class SqliteCsrRepository
         .from(csrSubmissionLogs)
         .innerJoin(users, eq(users.id, csrSubmissionLogs.actorUserId))
         .where(eq(csrSubmissionLogs.submissionId, s.id))
-        .orderBy(asc(csrSubmissionLogs.createdAt), sql`csr_submission_logs.rowid ASC`)
-        .all(),
+        .orderBy(asc(csrSubmissionLogs.createdAt), asc(csrSubmissionLogs.id)),
     ])
 
     let parsedMeta: Record<string, unknown> = {}
@@ -436,9 +449,9 @@ export class SqliteCsrRepository
       background: s.background,
       location: s.location,
       region: s.region,
-      requestedAmountIdr: s.requestedAmountIdr,
-      requestedQuantity: s.requestedQuantity,
-      targetBeneficiaries: s.targetBeneficiaries,
+      requestedAmountIdr: Number(s.requestedAmountIdr),
+      requestedQuantity: Number(s.requestedQuantity),
+      targetBeneficiaries: Number(s.targetBeneficiaries),
       categoryMetadata: parsedMeta,
       status: s.status as SubmissionStatus,
       adminNote: s.adminNote,
@@ -477,18 +490,17 @@ export class SqliteCsrRepository
         sql`COALESCE(${csrRecords.publishedAt}, ${csrRecords.createdAt}) DESC`,
         desc(csrRecords.createdAt),
       )
-      .all()
 
     const hydrated = await Promise.all(rows.map((row) => this.hydrateRecord(row)))
     return hydrated.filter((item): item is CsrFullRecord => item !== null)
   }
 
   async getPublishedRecordById(id: string): Promise<CsrFullRecord | null> {
-    const row = await this.db
+    const [row] = await this.db
       .select()
       .from(csrRecords)
       .where(and(eq(csrRecords.id, id), eq(csrRecords.status, 'PUBLISHED')))
-      .get()
+      .limit(1)
     if (!row) return null
     return await this.hydrateRecord(row)
   }
@@ -503,18 +515,16 @@ export class SqliteCsrRepository
         .selectDistinct({ year: csrRecords.year })
         .from(csrRecords)
         .where(eq(csrRecords.status, 'PUBLISHED'))
-        .orderBy(desc(csrRecords.year))
-        .all(),
+        .orderBy(desc(csrRecords.year)),
       this.db
         .selectDistinct({ region: csrRecords.region })
         .from(csrRecords)
         .where(eq(csrRecords.status, 'PUBLISHED'))
-        .orderBy(asc(csrRecords.region))
-        .all(),
+        .orderBy(asc(csrRecords.region)),
     ])
 
     return {
-      years: yearRows.map((r) => r.year),
+      years: yearRows.map((r) => Number(r.year)),
       regions: regionRows.map((r) => r.region),
     }
   }
@@ -524,53 +534,46 @@ export class SqliteCsrRepository
   // ============================================================================
 
   async getNextSubmissionSequence(year: number): Promise<number> {
-    const row = await this.db
+    const [row] = await this.db
       .select({ cnt: count() })
       .from(csrSubmissions)
       .where(like(csrSubmissions.submissionCode, `CSR-${year}-%`))
-      .get()
-    return (row?.cnt ?? 0) + 1
+    return Number(row?.cnt ?? 0) + 1
   }
 
   async createSubmission(input: CreateSubmissionRecordInput): Promise<CsrSubmissionDto> {
     const now = new Date().toISOString()
     await this.db.transaction(async (tx) => {
-      await tx
-        .insert(csrSubmissions)
-        .values({
-          id: input.id,
-          submissionCode: input.submissionCode,
-          applicantUserId: input.applicantUserId,
-          organizationName: input.organizationName,
-          categoryCode: input.categoryCode,
-          title: input.title,
-          background: input.background,
-          location: input.location,
-          region: input.region,
-          requestedAmountIdr: input.requestedAmountIdr,
-          requestedQuantity: input.requestedQuantity,
-          targetBeneficiaries: input.targetBeneficiaries,
-          categoryMetadataJson: JSON.stringify(input.categoryMetadata ?? {}),
-          status: input.status,
-          adminNote: null,
-          convertedRecordId: null,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run()
+      await tx.insert(csrSubmissions).values({
+        id: input.id,
+        submissionCode: input.submissionCode,
+        applicantUserId: input.applicantUserId,
+        organizationName: input.organizationName,
+        categoryCode: input.categoryCode,
+        title: input.title,
+        background: input.background,
+        location: input.location,
+        region: input.region,
+        requestedAmountIdr: input.requestedAmountIdr,
+        requestedQuantity: input.requestedQuantity,
+        targetBeneficiaries: input.targetBeneficiaries,
+        categoryMetadataJson: JSON.stringify(input.categoryMetadata ?? {}),
+        status: input.status,
+        adminNote: null,
+        convertedRecordId: null,
+        createdAt: now,
+        updatedAt: now,
+      })
 
-      await tx
-        .insert(csrSubmissionLogs)
-        .values({
-          id: randomUUID(),
-          submissionId: input.id,
-          actorUserId: input.applicantUserId,
-          fromStatus: null,
-          toStatus: input.status,
-          note: input.initialNote ?? null,
-          createdAt: now,
-        })
-        .run()
+      await tx.insert(csrSubmissionLogs).values({
+        id: randomUUID(),
+        submissionId: input.id,
+        actorUserId: input.applicantUserId,
+        fromStatus: null,
+        toStatus: input.status,
+        note: input.initialNote ?? null,
+        createdAt: now,
+      })
     })
 
     const created = await this.getSubmissionById(input.id)
@@ -607,7 +610,6 @@ export class SqliteCsrRepository
         updatedAt: now,
       })
       .where(eq(csrSubmissions.id, id))
-      .run()
 
     const updated = await this.getSubmissionById(id)
     if (!updated) throw new NotFoundError('Pengajuan CSR tidak ditemukan.')
@@ -615,7 +617,7 @@ export class SqliteCsrRepository
   }
 
   async getSubmissionById(id: string): Promise<CsrSubmissionDto | null> {
-    const row = await this.db
+    const [row] = await this.db
       .select({
         submission: csrSubmissions,
         applicantName: users.fullName,
@@ -626,7 +628,7 @@ export class SqliteCsrRepository
       .from(csrSubmissions)
       .innerJoin(users, eq(users.id, csrSubmissions.applicantUserId))
       .where(eq(csrSubmissions.id, id))
-      .get()
+      .limit(1)
     if (!row) return null
     return await this.hydrateSubmission(row as SubmissionJoinRow)
   }
@@ -656,7 +658,6 @@ export class SqliteCsrRepository
       .innerJoin(users, eq(users.id, csrSubmissions.applicantUserId))
       .where(and(...conditions))
       .orderBy(desc(csrSubmissions.updatedAt), desc(csrSubmissions.createdAt))
-      .all()
 
     return await Promise.all(rows.map((row) => this.hydrateSubmission(row as SubmissionJoinRow)))
   }
@@ -702,10 +703,7 @@ export class SqliteCsrRepository
         ? await baseQuery
             .where(and(...conditions))
             .orderBy(desc(csrSubmissions.updatedAt), desc(csrSubmissions.createdAt))
-            .all()
-        : await baseQuery
-            .orderBy(desc(csrSubmissions.updatedAt), desc(csrSubmissions.createdAt))
-            .all()
+        : await baseQuery.orderBy(desc(csrSubmissions.updatedAt), desc(csrSubmissions.createdAt))
 
     return await Promise.all(rows.map((row) => this.hydrateSubmission(row as SubmissionJoinRow)))
   }
@@ -732,27 +730,22 @@ export class SqliteCsrRepository
           .update(csrSubmissions)
           .set({ status: input.toStatus, adminNote: nextAdminNote, updatedAt: now })
           .where(eq(csrSubmissions.id, input.submissionId))
-          .run()
       } else {
         await tx
           .update(csrSubmissions)
           .set({ status: input.toStatus, updatedAt: now })
           .where(eq(csrSubmissions.id, input.submissionId))
-          .run()
       }
 
-      await tx
-        .insert(csrSubmissionLogs)
-        .values({
-          id: input.logId,
-          submissionId: input.submissionId,
-          actorUserId: input.actorUserId,
-          fromStatus: input.fromStatus,
-          toStatus: input.toStatus,
-          note: input.note ?? null,
-          createdAt: now,
-        })
-        .run()
+      await tx.insert(csrSubmissionLogs).values({
+        id: input.logId,
+        submissionId: input.submissionId,
+        actorUserId: input.actorUserId,
+        fromStatus: input.fromStatus,
+        toStatus: input.toStatus,
+        note: input.note ?? null,
+        createdAt: now,
+      })
     })
 
     const updated = await this.getSubmissionById(input.submissionId)
@@ -797,15 +790,14 @@ export class SqliteCsrRepository
         ? await baseQuery
             .where(and(...conditions))
             .orderBy(desc(csrRecords.updatedAt), desc(csrRecords.createdAt))
-            .all()
-        : await baseQuery.orderBy(desc(csrRecords.updatedAt), desc(csrRecords.createdAt)).all()
+        : await baseQuery.orderBy(desc(csrRecords.updatedAt), desc(csrRecords.createdAt))
 
     const hydrated = await Promise.all(rows.map((row) => this.hydrateRecord(row)))
     return hydrated.filter((item): item is CsrFullRecord => item !== null)
   }
 
   async getRecordById(id: string): Promise<CsrFullRecord | null> {
-    const row = await this.db.select().from(csrRecords).where(eq(csrRecords.id, id)).get()
+    const [row] = await this.db.select().from(csrRecords).where(eq(csrRecords.id, id)).limit(1)
     if (!row) return null
     return await this.hydrateRecord(row)
   }
@@ -815,24 +807,21 @@ export class SqliteCsrRepository
   ): Promise<CsrFullRecord<C>> {
     const now = new Date().toISOString()
     await this.db.transaction(async (tx) => {
-      await tx
-        .insert(csrRecords)
-        .values({
-          id: input.id,
-          categoryCode: input.categoryCode,
-          title: input.title,
-          description: input.description,
-          region: input.region,
-          year: input.year,
-          status: input.status,
-          totalBeneficiaries: input.totalBeneficiaries,
-          coverImageUrl: input.coverImageUrl,
-          publishedAt: input.publishedAt,
-          createdBy: input.createdBy,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run()
+      await tx.insert(csrRecords).values({
+        id: input.id,
+        categoryCode: input.categoryCode,
+        title: input.title,
+        description: input.description,
+        region: input.region,
+        year: input.year,
+        status: input.status,
+        totalBeneficiaries: input.totalBeneficiaries,
+        coverImageUrl: input.coverImageUrl,
+        publishedAt: input.publishedAt,
+        createdBy: input.createdBy,
+        createdAt: now,
+        updatedAt: now,
+      })
 
       await this.insertDetailRow(
         tx as unknown as DrizzleDatabase,
@@ -871,7 +860,6 @@ export class SqliteCsrRepository
           updatedAt: now,
         })
         .where(eq(csrRecords.id, id))
-        .run()
 
       if (input.detail) {
         await this.replaceDetailRow(
@@ -898,7 +886,6 @@ export class SqliteCsrRepository
       .update(csrRecords)
       .set({ status, publishedAt, updatedAt: now })
       .where(eq(csrRecords.id, id))
-      .run()
 
     const updated = await this.getRecordById(id)
     if (!updated) throw new NotFoundError('Data penyaluran CSR tidak ditemukan.')
@@ -912,8 +899,7 @@ export class SqliteCsrRepository
         .where(
           and(eq(csrMediaAttachments.ownerType, 'RECORD'), eq(csrMediaAttachments.ownerId, id)),
         )
-        .run()
-      await tx.delete(csrRecords).where(eq(csrRecords.id, id)).run()
+      await tx.delete(csrRecords).where(eq(csrRecords.id, id))
     })
   }
 
@@ -923,24 +909,21 @@ export class SqliteCsrRepository
     const now = new Date().toISOString()
     await this.db.transaction(async (tx) => {
       const rec = input.recordInput
-      await tx
-        .insert(csrRecords)
-        .values({
-          id: rec.id,
-          categoryCode: rec.categoryCode,
-          title: rec.title,
-          description: rec.description,
-          region: rec.region,
-          year: rec.year,
-          status: rec.status,
-          totalBeneficiaries: rec.totalBeneficiaries,
-          coverImageUrl: rec.coverImageUrl,
-          publishedAt: rec.publishedAt ?? now,
-          createdBy: rec.createdBy,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run()
+      await tx.insert(csrRecords).values({
+        id: rec.id,
+        categoryCode: rec.categoryCode,
+        title: rec.title,
+        description: rec.description,
+        region: rec.region,
+        year: rec.year,
+        status: rec.status,
+        totalBeneficiaries: rec.totalBeneficiaries,
+        coverImageUrl: rec.coverImageUrl,
+        publishedAt: rec.publishedAt ?? now,
+        createdBy: rec.createdBy,
+        createdAt: now,
+        updatedAt: now,
+      })
 
       await this.insertDetailRow(
         tx as unknown as DrizzleDatabase,
@@ -958,20 +941,16 @@ export class SqliteCsrRepository
           updatedAt: now,
         })
         .where(eq(csrSubmissions.id, input.submissionId))
-        .run()
 
-      await tx
-        .insert(csrSubmissionLogs)
-        .values({
-          id: input.logId,
-          submissionId: input.submissionId,
-          actorUserId: input.actorUserId,
-          fromStatus: 'PROOF_SUBMITTED',
-          toStatus: 'DISBURSED',
-          note: input.note ?? null,
-          createdAt: now,
-        })
-        .run()
+      await tx.insert(csrSubmissionLogs).values({
+        id: input.logId,
+        submissionId: input.submissionId,
+        actorUserId: input.actorUserId,
+        fromStatus: 'PROOF_SUBMITTED',
+        toStatus: 'DISBURSED',
+        note: input.note ?? null,
+        createdAt: now,
+      })
     })
 
     const [record, submission] = await Promise.all([
@@ -991,46 +970,40 @@ export class SqliteCsrRepository
     const monthPrefix = new Date().toISOString().slice(0, 7)
 
     const [
-      submissionsThisMonthRow,
-      pendingReviewRow,
-      approvedAwaitingRow,
-      totalSubmissionsRow,
-      publishedRecordsRow,
-      draftRecordsRow,
-      activeApplicantsRow,
+      submissionsThisMonthRows,
+      pendingReviewRows,
+      approvedAwaitingRows,
+      totalSubmissionsRows,
+      publishedRecordsRows,
+      draftRecordsRows,
+      activeApplicantsRows,
       breakdownRows,
     ] = await Promise.all([
       this.db
         .select({ cnt: count() })
         .from(csrSubmissions)
-        .where(like(csrSubmissions.createdAt, `${monthPrefix}%`))
-        .get(),
+        .where(like(csrSubmissions.createdAt, `${monthPrefix}%`)),
       this.db
         .select({ cnt: count() })
         .from(csrSubmissions)
-        .where(inArray(csrSubmissions.status, ['SUBMITTED', 'UNDER_REVIEW', 'PROOF_SUBMITTED']))
-        .get(),
+        .where(inArray(csrSubmissions.status, ['SUBMITTED', 'UNDER_REVIEW', 'PROOF_SUBMITTED'])),
       this.db
         .select({ cnt: count() })
         .from(csrSubmissions)
-        .where(inArray(csrSubmissions.status, ['APPROVED', 'FUNDS_RELEASED', 'PROOF_SUBMITTED']))
-        .get(),
-      this.db.select({ cnt: count() }).from(csrSubmissions).get(),
+        .where(inArray(csrSubmissions.status, ['APPROVED', 'FUNDS_RELEASED', 'PROOF_SUBMITTED'])),
+      this.db.select({ cnt: count() }).from(csrSubmissions),
       this.db
         .select({ cnt: count() })
         .from(csrRecords)
-        .where(eq(csrRecords.status, 'PUBLISHED'))
-        .get(),
+        .where(eq(csrRecords.status, 'PUBLISHED')),
       this.db
         .select({ cnt: count() })
         .from(csrRecords)
-        .where(eq(csrRecords.status, 'DRAFT'))
-        .get(),
+        .where(eq(csrRecords.status, 'DRAFT')),
       this.db
         .select({ cnt: count() })
         .from(users)
-        .where(and(eq(users.role, 'APPLICANT'), eq(users.isSuspended, 0)))
-        .get(),
+        .where(and(eq(users.role, 'APPLICANT'), eq(users.isSuspended, 0))),
       this.db
         .select({
           categoryCode: csrRecords.categoryCode,
@@ -1040,8 +1013,7 @@ export class SqliteCsrRepository
           totalBeneficiaries: sql<number>`SUM(CASE WHEN ${csrRecords.status} = 'PUBLISHED' THEN ${csrRecords.totalBeneficiaries} ELSE 0 END)`,
         })
         .from(csrRecords)
-        .groupBy(csrRecords.categoryCode)
-        .all(),
+        .groupBy(csrRecords.categoryCode),
     ])
 
     const breakdownMap = new Map(breakdownRows.map((r) => [r.categoryCode as CsrCategoryCode, r]))
@@ -1057,13 +1029,13 @@ export class SqliteCsrRepository
     })
 
     return {
-      submissionsThisMonth: submissionsThisMonthRow?.cnt ?? 0,
-      pendingReviewCount: pendingReviewRow?.cnt ?? 0,
-      approvedAwaitingDisbursementCount: approvedAwaitingRow?.cnt ?? 0,
-      totalSubmissions: totalSubmissionsRow?.cnt ?? 0,
-      publishedRecordsCount: publishedRecordsRow?.cnt ?? 0,
-      draftRecordsCount: draftRecordsRow?.cnt ?? 0,
-      activeApplicantsCount: activeApplicantsRow?.cnt ?? 0,
+      submissionsThisMonth: Number(submissionsThisMonthRows[0]?.cnt ?? 0),
+      pendingReviewCount: Number(pendingReviewRows[0]?.cnt ?? 0),
+      approvedAwaitingDisbursementCount: Number(approvedAwaitingRows[0]?.cnt ?? 0),
+      totalSubmissions: Number(totalSubmissionsRows[0]?.cnt ?? 0),
+      publishedRecordsCount: Number(publishedRecordsRows[0]?.cnt ?? 0),
+      draftRecordsCount: Number(draftRecordsRows[0]?.cnt ?? 0),
+      activeApplicantsCount: Number(activeApplicantsRows[0]?.cnt ?? 0),
       categoryBreakdown,
     }
   }
@@ -1074,22 +1046,19 @@ export class SqliteCsrRepository
 
   async addAttachment(input: CreateAttachmentRecordInput): Promise<CsrMediaAttachmentDto> {
     const now = new Date().toISOString()
-    await this.db
-      .insert(csrMediaAttachments)
-      .values({
-        id: input.id,
-        ownerType: input.ownerType,
-        ownerId: input.ownerId,
-        kind: input.kind,
-        visibility: input.visibility,
-        originalFilename: input.originalFilename,
-        fileKey: input.fileKey,
-        mimeType: input.mimeType,
-        sizeBytes: input.sizeBytes,
-        uploadedBy: input.uploadedBy,
-        createdAt: now,
-      })
-      .run()
+    await this.db.insert(csrMediaAttachments).values({
+      id: input.id,
+      ownerType: input.ownerType,
+      ownerId: input.ownerId,
+      kind: input.kind,
+      visibility: input.visibility,
+      originalFilename: input.originalFilename,
+      fileKey: input.fileKey,
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
+      uploadedBy: input.uploadedBy,
+      createdAt: now,
+    })
 
     const saved = await this.getAttachmentById(input.id)
     if (!saved) throw new NotFoundError('Gagal menyimpan metadata lampiran.')
@@ -1097,11 +1066,11 @@ export class SqliteCsrRepository
   }
 
   async getAttachmentById(id: string): Promise<CsrMediaAttachmentDto | null> {
-    const row = await this.db
+    const [row] = await this.db
       .select()
       .from(csrMediaAttachments)
       .where(eq(csrMediaAttachments.id, id))
-      .get()
+      .limit(1)
     if (!row) return null
     return mapAttachmentRow(row)
   }
@@ -1117,8 +1086,11 @@ export class SqliteCsrRepository
         and(eq(csrMediaAttachments.ownerType, ownerType), eq(csrMediaAttachments.ownerId, ownerId)),
       )
       .orderBy(asc(csrMediaAttachments.createdAt))
-      .all()
     return rows.map(mapAttachmentRow)
+  }
+
+  async deleteAttachment(id: string): Promise<void> {
+    await this.db.delete(csrMediaAttachments).where(eq(csrMediaAttachments.id, id))
   }
 
   // ============================================================================
@@ -1126,38 +1098,36 @@ export class SqliteCsrRepository
   // ============================================================================
 
   async findUserByEmail(email: string): Promise<StoredUserRecord | null> {
-    const row = await this.db
+    const [row] = await this.db
       .select()
       .from(users)
       .where(sql`LOWER(${users.email}) = LOWER(${email.trim()})`)
-      .get()
+      .limit(1)
     return row ? mapUserRow(row) : null
   }
 
   async findUserById(id: string): Promise<StoredUserRecord | null> {
-    const row = await this.db.select().from(users).where(eq(users.id, id)).get()
+    const [row] = await this.db.select().from(users).where(eq(users.id, id)).limit(1)
     return row ? mapUserRow(row) : null
   }
 
   async createUser(input: CreateUserInput): Promise<StoredUserRecord> {
     const now = new Date().toISOString()
-    await this.db
-      .insert(users)
-      .values({
-        id: input.id,
-        fullName: input.fullName,
-        email: input.email.toLowerCase(),
-        phone: input.phone,
-        passwordHash: input.passwordHash,
-        role: input.role,
-        applicantType: input.applicantType,
-        organizationName: input.organizationName,
-        isVerified: input.isVerified ? 1 : 0,
-        isSuspended: 0,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run()
+    await this.db.insert(users).values({
+      id: input.id,
+      neonAuthUserId: input.neonAuthUserId ?? null,
+      fullName: input.fullName,
+      email: input.email.toLowerCase(),
+      phone: input.phone,
+      passwordHash: input.passwordHash,
+      role: input.role,
+      applicantType: input.applicantType,
+      organizationName: input.organizationName,
+      isVerified: input.isVerified ? 1 : 0,
+      isSuspended: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
     const created = await this.findUserById(input.id)
     if (!created) throw new NotFoundError('Gagal membuat akun pengguna.')
     return created
@@ -1180,7 +1150,6 @@ export class SqliteCsrRepository
         updatedAt: now,
       })
       .where(eq(users.id, id))
-      .run()
 
     const updated = await this.findUserById(id)
     if (!updated) throw new NotFoundError('Akun pengguna tidak ditemukan.')
@@ -1199,7 +1168,6 @@ export class SqliteCsrRepository
       .where(eq(users.role, 'APPLICANT'))
       .groupBy(users.id)
       .orderBy(desc(users.createdAt))
-      .all()
 
     return rows.map((row) => ({
       id: row.user.id,
@@ -1241,10 +1209,16 @@ export class SqliteCsrRepository
         updatedAt: now,
       })
       .where(eq(users.id, id))
-      .run()
 
     const updated = await this.findUserById(id)
     if (!updated) throw new NotFoundError('Akun pengguna tidak ditemukan.')
     return updated
+  }
+
+  async linkNeonAuthUser(id: string, neonAuthUserId: string): Promise<void> {
+    await this.db
+      .update(users)
+      .set({ neonAuthUserId, updatedAt: new Date().toISOString() })
+      .where(eq(users.id, id))
   }
 }

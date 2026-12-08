@@ -9,8 +9,13 @@ import {
 import {
   CSR_CATEGORIES,
   CSR_CATEGORY_CODES,
+  EDUCATION_LEVELS,
+  EDUCATION_LEVEL_LABELS,
+  SCHOLARSHIP_FUNDING_LABELS,
   type CsrCategoryCode,
   type CsrSubmissionDto,
+  type EducationLevel,
+  type ScholarshipFundingType,
 } from '#shared/types/csr'
 import { formatDateTimeID, formatIdrInput, terbilangRupiah } from '#shared/utils/formatters'
 import type { SubmissionFormPayload } from '~/stores/submission'
@@ -50,10 +55,15 @@ const form = reactive({
   region: '',
   fullAddress: '',
   requestedAmountIdr: 0,
-  requestedQuantity: 1,
-  targetBeneficiaries: 50,
+  requestedQuantity: null as number | null,
+  targetBeneficiaries: null as number | null,
   beneficiaryGroup: '',
   revisionNote: '',
+  scholarshipEducationLevel: 'S1' as EducationLevel,
+  scholarshipUniversityName: '',
+  scholarshipStudyProgram: '',
+  scholarshipFundingType: 'PER_SEMESTER' as ScholarshipFundingType,
+  scholarshipSemesterCount: null as number | null,
 })
 
 const proposalFile = ref<File | null>(null)
@@ -91,10 +101,15 @@ function resetBlankForm() {
   form.fullAddress = ''
   form.requestedAmountIdr = 0
   formattedBudget.value = ''
-  form.requestedQuantity = 1
-  form.targetBeneficiaries = 50
+  form.requestedQuantity = null
+  form.targetBeneficiaries = null
   form.beneficiaryGroup = ''
   form.revisionNote = ''
+  form.scholarshipEducationLevel = 'S1'
+  form.scholarshipUniversityName = ''
+  form.scholarshipStudyProgram = ''
+  form.scholarshipFundingType = 'PER_SEMESTER'
+  form.scholarshipSemesterCount = null
   proposalFile.value = null
   fieldPhotoFile.value = null
   identityDocFile.value = null
@@ -138,6 +153,24 @@ async function hydrateForm() {
       form.beneficiaryGroup = String(
         (s.categoryMetadata?.beneficiaryGroup as string | undefined) || '',
       )
+      form.scholarshipEducationLevel = (
+        ['D3', 'D4', 'S1', 'S2', 'S3'].includes(String(s.categoryMetadata?.educationLevel || ''))
+          ? s.categoryMetadata.educationLevel
+          : 'S1'
+      ) as EducationLevel
+      form.scholarshipUniversityName = String(
+        (s.categoryMetadata?.universityName as string | undefined) || '',
+      )
+      form.scholarshipStudyProgram = String(
+        (s.categoryMetadata?.studyProgram as string | undefined) || '',
+      )
+      form.scholarshipFundingType = (
+        s.categoryMetadata?.fundingType === 'LUMP_SUM' ? 'LUMP_SUM' : 'PER_SEMESTER'
+      ) as ScholarshipFundingType
+      form.scholarshipSemesterCount = Math.max(
+        1,
+        Number(s.categoryMetadata?.semesterCount || 2) || 1,
+      )
       form.revisionNote = ''
       return
     }
@@ -158,9 +191,17 @@ async function hydrateForm() {
           saved.form.requestedAmountIdr > 0
             ? formatIdrInput(String(saved.form.requestedAmountIdr)).display
             : ''
-        form.requestedQuantity = saved.form.requestedQuantity || 1
-        form.targetBeneficiaries = saved.form.targetBeneficiaries || 50
+        form.requestedQuantity = saved.form.requestedQuantity > 0 ? saved.form.requestedQuantity : null
+        form.targetBeneficiaries = saved.form.targetBeneficiaries > 0 ? saved.form.targetBeneficiaries : null
         form.beneficiaryGroup = saved.form.beneficiaryGroup
+        form.scholarshipEducationLevel = saved.form.scholarshipEducationLevel || 'S1'
+        form.scholarshipUniversityName = saved.form.scholarshipUniversityName || ''
+        form.scholarshipStudyProgram = saved.form.scholarshipStudyProgram || ''
+        form.scholarshipFundingType = saved.form.scholarshipFundingType || 'PER_SEMESTER'
+        form.scholarshipSemesterCount =
+          saved.form.scholarshipSemesterCount && saved.form.scholarshipSemesterCount > 0
+            ? saved.form.scholarshipSemesterCount
+            : null
         proposalFile.value = saved.proposalFile ?? null
         fieldPhotoFile.value = saved.fieldPhotoFile ?? null
         identityDocFile.value = saved.identityDocFile ?? null
@@ -192,9 +233,14 @@ function scheduleLocalDraftSave() {
         region: form.region,
         fullAddress: form.fullAddress,
         requestedAmountIdr: form.requestedAmountIdr,
-        requestedQuantity: form.requestedQuantity,
-        targetBeneficiaries: form.targetBeneficiaries,
+        requestedQuantity: Number(form.requestedQuantity) || 0,
+        targetBeneficiaries: Number(form.targetBeneficiaries) || 0,
         beneficiaryGroup: form.beneficiaryGroup,
+        scholarshipEducationLevel: form.scholarshipEducationLevel,
+        scholarshipUniversityName: form.scholarshipUniversityName,
+        scholarshipStudyProgram: form.scholarshipStudyProgram,
+        scholarshipFundingType: form.scholarshipFundingType,
+        scholarshipSemesterCount: Number(form.scholarshipSemesterCount) || 0,
       },
       proposalFile: proposalFile.value,
       fieldPhotoFile: fieldPhotoFile.value,
@@ -247,6 +293,11 @@ watch(
     form.requestedQuantity,
     form.targetBeneficiaries,
     form.beneficiaryGroup,
+    form.scholarshipEducationLevel,
+    form.scholarshipUniversityName,
+    form.scholarshipStudyProgram,
+    form.scholarshipFundingType,
+    form.scholarshipSemesterCount,
     proposalFile.value,
     fieldPhotoFile.value,
     identityDocFile.value,
@@ -290,6 +341,19 @@ function validateClient(): boolean {
 function handleAction(submitNow: boolean) {
   if (!validateClient()) return
 
+  const categoryMetadata: Record<string, unknown> = {}
+  if (form.categoryCode === 'STUDENT_SCHOLARSHIP') {
+    categoryMetadata.educationLevel = form.scholarshipEducationLevel
+    categoryMetadata.universityName =
+      form.scholarshipUniversityName.trim() || form.organizationName.trim()
+    categoryMetadata.studyProgram = form.scholarshipStudyProgram.trim() || 'Program Studi'
+    categoryMetadata.fundingType = form.scholarshipFundingType
+    categoryMetadata.semesterCount =
+      form.scholarshipFundingType === 'LUMP_SUM'
+        ? 1
+        : Math.max(1, Number(form.scholarshipSemesterCount) || 1)
+  }
+
   const payload: SubmissionFormPayload = {
     categoryCode: form.categoryCode,
     organizationName: form.organizationName.trim(),
@@ -301,6 +365,7 @@ function handleAction(submitNow: boolean) {
     requestedQuantity: Math.max(1, Number(form.requestedQuantity) || 1),
     targetBeneficiaries: Math.max(1, Number(form.targetBeneficiaries) || 1),
     beneficiaryGroup: form.beneficiaryGroup.trim(),
+    categoryMetadata,
     submitNow,
     revisionNote: form.revisionNote.trim() || undefined,
     proposalFile: proposalFile.value,
@@ -421,7 +486,7 @@ function handleAction(submitNow: boolean) {
             v-model="form.organizationName"
             type="text"
             required
-            placeholder="Contoh: Pesantren Al-Hikmah Bandung"
+            placeholder="Masukkan nama lembaga atau komunitas, misal: Pesantren Al-Hikmah Lampung"
             class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none"
           >
         </div>
@@ -436,7 +501,7 @@ function handleAction(submitNow: boolean) {
           v-model="form.title"
           type="text"
           required
-          placeholder="Contoh: Pengadaan 10 unit komputer lab belajar"
+          placeholder="Masukkan judul pengajuan, misal: Pengadaan Komputer Lab Belajar"
           class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none"
         >
       </div>
@@ -465,8 +530,8 @@ function handleAction(submitNow: boolean) {
             v-model="form.region"
             type="text"
             required
-            placeholder="Contoh: Kota Bekasi"
-            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none"
+            placeholder="Masukkan nama wilayah, misal: Way Halim, Bandar Lampung"
+            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
           >
         </div>
 
@@ -479,8 +544,8 @@ function handleAction(submitNow: boolean) {
             v-model="form.fullAddress"
             type="text"
             required
-            placeholder="Jl. Raya Pendidikan No. 12, Bekasi"
-            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none"
+            placeholder="Masukkan alamat lengkap lokasi, misal: Jl. Sultan Agung No. 12, Way Halim"
+            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
           >
         </div>
       </div>
@@ -500,8 +565,8 @@ function handleAction(submitNow: boolean) {
               type="text"
               inputmode="decimal"
               autocomplete="off"
-              placeholder="25.000.000"
-              class="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-3 text-sm text-ink tabular-nums placeholder:text-ink-subtle focus:border-brand focus:outline-none"
+              placeholder="Masukkan estimasi, misal: 25.000.000"
+              class="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-3 text-sm text-ink tabular-nums placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
               @input="onBudgetInput"
             >
           </div>
@@ -519,7 +584,8 @@ function handleAction(submitNow: boolean) {
             v-model.number="form.requestedQuantity"
             type="number"
             min="1"
-            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums focus:border-brand focus:outline-none"
+            placeholder="Masukkan jumlah, misal: 5"
+            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
           >
         </div>
 
@@ -533,8 +599,8 @@ function handleAction(submitNow: boolean) {
             type="number"
             min="1"
             required
-            placeholder="120"
-            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums focus:border-brand focus:outline-none"
+            placeholder="Masukkan jumlah target, misal: 120"
+            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
           >
         </div>
 
@@ -546,9 +612,95 @@ function handleAction(submitNow: boolean) {
             id="sub-group"
             v-model="form.beneficiaryGroup"
             type="text"
-            placeholder="Santri / warga sekitar"
-            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none"
+            placeholder="Masukkan kelompok sasaran, misal: Santri atau warga sekitar"
+            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
           >
+        </div>
+      </div>
+
+      <!-- Contextual Scholarship Fields -->
+      <div
+        v-if="form.categoryCode === 'STUDENT_SCHOLARSHIP'"
+        class="space-y-4 rounded-xl border border-border bg-canvas p-4"
+      >
+        <div>
+          <h3 class="font-display text-sm font-semibold text-ink">
+            Rincian Beasiswa Mahasiswa
+          </h3>
+          <p class="mt-0.5 text-xs text-ink-muted">
+            Lengkapi jenjang pendidikan (D3, D4, S1, S2, atau S3) serta skema bantuan yang diajukan.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div>
+            <label for="sub-sch-univ" class="mb-1.5 block text-sm font-medium text-ink">
+              Perguruan tinggi / kampus <span class="text-danger">*</span>
+            </label>
+            <input
+              id="sub-sch-univ"
+              v-model="form.scholarshipUniversityName"
+              type="text"
+              placeholder="Masukkan nama kampus, misal: Universitas Lampung"
+              class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
+            >
+          </div>
+          <div>
+            <label for="sub-sch-prodi" class="mb-1.5 block text-sm font-medium text-ink">
+              Program studi / jurusan <span class="text-danger">*</span>
+            </label>
+            <input
+              id="sub-sch-prodi"
+              v-model="form.scholarshipStudyProgram"
+              type="text"
+              placeholder="Masukkan program studi, misal: Ilmu Komputer"
+              class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
+            >
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label for="sub-sch-level" class="mb-1.5 block text-sm font-medium text-ink">
+              Jenjang pendidikan <span class="text-danger">*</span>
+            </label>
+            <select
+              id="sub-sch-level"
+              v-model="form.scholarshipEducationLevel"
+              class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none"
+            >
+              <option v-for="lvl in EDUCATION_LEVELS" :key="lvl" :value="lvl">
+                {{ EDUCATION_LEVEL_LABELS[lvl] }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label for="sub-sch-funding" class="mb-1.5 block text-sm font-medium text-ink">
+              Skema bantuan <span class="text-danger">*</span>
+            </label>
+            <select
+              id="sub-sch-funding"
+              v-model="form.scholarshipFundingType"
+              class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none"
+            >
+              <option value="PER_SEMESTER">{{ SCHOLARSHIP_FUNDING_LABELS.PER_SEMESTER }}</option>
+              <option value="LUMP_SUM">{{ SCHOLARSHIP_FUNDING_LABELS.LUMP_SUM }}</option>
+            </select>
+          </div>
+          <div v-if="form.scholarshipFundingType === 'PER_SEMESTER'">
+            <label for="sub-sch-semesters" class="mb-1.5 block text-sm font-medium text-ink">
+              Jumlah semester
+            </label>
+            <input
+              id="sub-sch-semesters"
+              v-model.number="form.scholarshipSemesterCount"
+              type="number"
+              min="1"
+              max="14"
+              placeholder="Masukkan jumlah semester, misal: 2"
+              class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
+            >
+          </div>
         </div>
       </div>
 
@@ -634,7 +786,7 @@ function handleAction(submitNow: boolean) {
           type="submit"
           :disabled="submitting || !isOnline"
           class="inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
-          :class="isReviseMode ? 'bg-warning hover:opacity-90' : 'bg-brand hover:bg-brand-hover'"
+          :class="isReviseMode ? 'bg-warning hover:opacity-90' : 'bg-navy-800 hover:bg-navy-900'"
         >
           <Loader2 v-if="submitting" class="h-4 w-4 animate-spin" />
           <Send v-else class="h-4 w-4" />

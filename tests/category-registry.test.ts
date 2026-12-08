@@ -7,6 +7,7 @@ import {
   type PublicMealScheduleItem,
   type PublicQurbanAnimalItem,
   type PublicSarprasAssetItem,
+  type PublicStudentScholarshipItem,
   type PublicTeacherSubsidyItem,
 } from '../shared/types/csr'
 import {
@@ -17,6 +18,7 @@ import { LazisContributionHandler } from '../server/domain/categories/LazisContr
 import { MealScheduleHandler } from '../server/domain/categories/MealScheduleHandler'
 import { QurbanAnimalHandler } from '../server/domain/categories/QurbanAnimalHandler'
 import { SarprasAssetHandler } from '../server/domain/categories/SarprasAssetHandler'
+import { StudentScholarshipHandler } from '../server/domain/categories/StudentScholarshipHandler'
 import { TeacherSubsidyHandler } from '../server/domain/categories/TeacherSubsidyHandler'
 import { ValidationError } from '../server/domain/ports/CsrPorts'
 
@@ -39,10 +41,10 @@ function makeBaseRecord(categoryCode: CsrCategoryCode, overrides: Partial<CsrFul
   }
 }
 
-describe('CsrCategoryRegistry & 5 OCP Category Handlers', () => {
-  it('registers all 5 default handlers and rejects unknown category codes', () => {
+describe('CsrCategoryRegistry & 6 OCP Category Handlers', () => {
+  it('registers all 6 default handlers and rejects unknown category codes', () => {
     const registry = createDefaultCsrCategoryRegistry()
-    expect(registry.getAll()).toHaveLength(5)
+    expect(registry.getAll()).toHaveLength(6)
     for (const code of CSR_CATEGORY_CODES) {
       expect(registry.has(code)).toBe(true)
       expect(registry.get(code).code).toBe(code)
@@ -360,6 +362,118 @@ describe('CsrCategoryRegistry & 5 OCP Category Handlers', () => {
         metricKey: 'totalLazisContributionIdr',
         value: 125000000,
         beneficiaries: 520,
+      })
+    })
+  })
+
+  describe('6. StudentScholarshipHandler (STUDENT_SCHOLARSHIP)', () => {
+    const handler = new StudentScholarshipHandler()
+
+    it('validates D3–S3 payloads, computes PER_SEMESTER vs LUMP_SUM totals, and rejects invalid inputs', () => {
+      const perSemester = handler.validatePayload({
+        honorific: 'Sdri.',
+        studentFullName: 'Nadia Azzahra Putri',
+        universityName: 'Institut Teknologi Bandung',
+        studyProgram: 'Teknik Informatika',
+        educationLevel: 'S1',
+        fundingType: 'PER_SEMESTER',
+        amountIdr: '4000000',
+        semesterCount: '4',
+        academicPeriod: 'Tahun Akademik 2025/2026',
+        scholarshipStatus: 'AKTIF',
+      })
+      expect(perSemester.educationLevel).toBe('S1')
+      expect(perSemester.totalDisbursedIdr).toBe(16000000)
+
+      const lumpSum = handler.validatePayload({
+        honorific: 'Bpk.',
+        studentFullName: 'Hendra Wijaya',
+        universityName: 'Universitas Indonesia',
+        studyProgram: 'Ilmu Komputer',
+        educationLevel: 'S3',
+        fundingType: 'LUMP_SUM',
+        amountIdr: 15000000,
+        semesterCount: 6, // normalized to 1 for LUMP_SUM
+        academicPeriod: '2026',
+        scholarshipStatus: 'LULUS',
+      })
+      expect(lumpSum.semesterCount).toBe(1)
+      expect(lumpSum.totalDisbursedIdr).toBe(15000000)
+
+      expect(() =>
+        handler.validatePayload({
+          honorific: 'Sdr.',
+          studentFullName: 'Budi',
+          universityName: 'UNJ',
+          studyProgram: 'TI',
+          educationLevel: 'SMA', // invalid level
+          fundingType: 'LUMP_SUM',
+          amountIdr: 50000,
+          academicPeriod: '2026',
+        }),
+      ).toThrow(ValidationError)
+    })
+
+    it('masks student personal name while keeping nominal, scheme, and level transparent on public view', () => {
+      const rec1: CsrFullRecord<'STUDENT_SCHOLARSHIP'> = {
+        ...makeBaseRecord('STUDENT_SCHOLARSHIP', { id: 'sc-1', totalBeneficiaries: 1 }),
+        categoryCode: 'STUDENT_SCHOLARSHIP',
+        detail: {
+          recordId: 'sc-1',
+          honorific: 'Sdri.',
+          studentFullName: 'Nadia Azzahra Putri',
+          universityName: 'Politeknik Negeri Jakarta',
+          studyProgram: 'Teknik Informatika',
+          educationLevel: 'D4',
+          fundingType: 'PER_SEMESTER',
+          amountIdr: 3500000,
+          semesterCount: 4,
+          totalDisbursedIdr: 14000000,
+          academicPeriod: 'Tahun Akademik 2025/2026',
+          scholarshipStatus: 'AKTIF',
+          documentationUrl: '/media/12/05/att-sc-1',
+        },
+      }
+      const rec2: CsrFullRecord<'STUDENT_SCHOLARSHIP'> = {
+        ...makeBaseRecord('STUDENT_SCHOLARSHIP', { id: 'sc-2', totalBeneficiaries: 1 }),
+        categoryCode: 'STUDENT_SCHOLARSHIP',
+        detail: {
+          recordId: 'sc-2',
+          honorific: 'Ibu',
+          studentFullName: 'Aulia Rahmawati',
+          universityName: 'Universitas Negeri Jakarta',
+          studyProgram: 'Teknologi Pendidikan',
+          educationLevel: 'S2',
+          fundingType: 'LUMP_SUM',
+          amountIdr: 12000000,
+          semesterCount: 1,
+          totalDisbursedIdr: 12000000,
+          academicPeriod: 'Semester Genap 2026',
+          scholarshipStatus: 'LULUS',
+          documentationUrl: null,
+        },
+      }
+
+      const publicView = handler.serializePublicView(rec1, []) as PublicStudentScholarshipItem
+      expect(publicView.maskedStudentName).toBe('Sdri. N. A. P***')
+      expect('studentFullName' in publicView).toBe(false)
+      expect(publicView.educationLevel).toBe('D4')
+      expect(publicView.amountIdr).toBe(3500000)
+      expect(publicView.totalDisbursedIdr).toBe(14000000)
+
+      expect(handler.matchesPublicFilter(publicView, { status: 'D4' })).toBe(true)
+      expect(handler.matchesPublicFilter(publicView, { status: 'PER_SEMESTER' })).toBe(true)
+      expect(handler.matchesPublicFilter(publicView, { status: 'S3' })).toBe(false)
+
+      const csv = handler.toCsvRow(publicView)
+      expect(csv.ringkasanDetail).toContain('Sdri. N. A. P***')
+      expect(csv.ringkasanDetail).not.toContain('Nadia Azzahra Putri')
+      expect(csv.ringkasanDetail).toContain('D4')
+
+      expect(handler.computeImpact([rec1, rec2])).toEqual({
+        metricKey: 'totalScholarshipRecipients',
+        value: 2,
+        beneficiaries: 2,
       })
     })
   })

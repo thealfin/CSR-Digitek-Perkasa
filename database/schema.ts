@@ -1,16 +1,17 @@
 import { sql } from 'drizzle-orm'
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, pgTable, text } from 'drizzle-orm/pg-core'
 
-export const users = sqliteTable('users', {
+export const users = pgTable('users', {
   id: text('id').primaryKey(),
+  neonAuthUserId: text('neon_auth_user_id').unique(),
   fullName: text('full_name').notNull(),
   email: text('email').notNull().unique(),
   phone: text('phone').notNull(),
   passwordHash: text('password_hash').notNull(),
-  role: text('role', { enum: ['GUEST', 'APPLICANT', 'ADMIN'] }).notNull(),
-  applicantType: text('applicant_type', {
-    enum: ['PERORANGAN', 'LEMBAGA_PENDIDIKAN', 'PENGURUS_MASJID', 'KOMUNITAS', 'YAYASAN'],
-  }),
+  role: text('role').$type<'GUEST' | 'APPLICANT' | 'ADMIN'>().notNull(),
+  applicantType: text('applicant_type').$type<
+    'PERORANGAN' | 'LEMBAGA_PENDIDIKAN' | 'PENGURUS_MASJID' | 'KOMUNITAS' | 'YAYASAN'
+  >(),
   organizationName: text('organization_name'),
   isVerified: integer('is_verified').notNull().default(1),
   isSuspended: integer('is_suspended').notNull().default(0),
@@ -18,24 +19,25 @@ export const users = sqliteTable('users', {
   updatedAt: text('updated_at').notNull(),
 })
 
-export const csrRecords = sqliteTable(
+export const csrRecords = pgTable(
   'csr_records',
   {
     id: text('id').primaryKey(),
-    categoryCode: text('category_code', {
-      enum: [
-        'TEACHER_SUBSIDY',
-        'SARPRAS_ASSET',
-        'MEAL_SCHEDULE',
-        'QURBAN_ANIMAL',
-        'LAZIS_CONTRIBUTION',
-      ],
-    }).notNull(),
+    categoryCode: text('category_code')
+      .$type<
+        | 'TEACHER_SUBSIDY'
+        | 'STUDENT_SCHOLARSHIP'
+        | 'SARPRAS_ASSET'
+        | 'MEAL_SCHEDULE'
+        | 'QURBAN_ANIMAL'
+        | 'LAZIS_CONTRIBUTION'
+      >()
+      .notNull(),
     title: text('title').notNull(),
     description: text('description').notNull(),
     region: text('region').notNull(),
     year: integer('year').notNull(),
-    status: text('status', { enum: ['DRAFT', 'PUBLISHED', 'ARCHIVED'] }).notNull(),
+    status: text('status').$type<'DRAFT' | 'PUBLISHED' | 'ARCHIVED'>().notNull(),
     totalBeneficiaries: integer('total_beneficiaries').notNull().default(0),
     coverImageUrl: text('cover_image_url'),
     publishedAt: text('published_at'),
@@ -51,7 +53,7 @@ export const csrRecords = sqliteTable(
   ],
 )
 
-export const csrTeacherSubsidies = sqliteTable('csr_teacher_subsidies', {
+export const csrTeacherSubsidies = pgTable('csr_teacher_subsidies', {
   recordId: text('record_id')
     .primaryKey()
     .references(() => csrRecords.id, { onDelete: 'cascade' }),
@@ -60,12 +62,30 @@ export const csrTeacherSubsidies = sqliteTable('csr_teacher_subsidies', {
   institutionName: text('institution_name').notNull(),
   teachingField: text('teaching_field').notNull(),
   subsidyPeriod: text('subsidy_period').notNull(),
-  subsidyStatus: text('subsidy_status', { enum: ['AKTIF', 'SELESAI'] }).notNull(),
+  subsidyStatus: text('subsidy_status').$type<'AKTIF' | 'SELESAI'>().notNull(),
   subsidyScheme: text('subsidy_scheme').notNull(),
   monthlyAmountIdr: integer('monthly_amount_idr').notNull().default(0),
 })
 
-export const csrSarprasAssets = sqliteTable('csr_sarpras_assets', {
+export const csrStudentScholarships = pgTable('csr_student_scholarships', {
+  recordId: text('record_id')
+    .primaryKey()
+    .references(() => csrRecords.id, { onDelete: 'cascade' }),
+  honorific: text('honorific').notNull(),
+  studentFullName: text('student_full_name').notNull(),
+  universityName: text('university_name').notNull(),
+  studyProgram: text('study_program').notNull(),
+  educationLevel: text('education_level').$type<'D3' | 'D4' | 'S1' | 'S2' | 'S3'>().notNull(),
+  fundingType: text('funding_type').$type<'LUMP_SUM' | 'PER_SEMESTER'>().notNull(),
+  amountIdr: integer('amount_idr').notNull().default(0),
+  semesterCount: integer('semester_count').notNull().default(1),
+  totalDisbursedIdr: integer('total_disbursed_idr').notNull().default(0),
+  academicPeriod: text('academic_period').notNull(),
+  scholarshipStatus: text('scholarship_status').$type<'AKTIF' | 'LULUS' | 'SELESAI'>().notNull(),
+  documentationUrl: text('documentation_url'),
+})
+
+export const csrSarprasAssets = pgTable('csr_sarpras_assets', {
   recordId: text('record_id')
     .primaryKey()
     .references(() => csrRecords.id, { onDelete: 'cascade' }),
@@ -74,13 +94,13 @@ export const csrSarprasAssets = sqliteTable('csr_sarpras_assets', {
   assetCategory: text('asset_category').notNull(),
   recipientInstitution: text('recipient_institution').notNull(),
   handoverDate: text('handover_date').notNull(),
-  conditionStatus: text('condition_status', {
-    enum: ['BARU', 'BAIK', 'RENOVASI_SELESAI'],
-  }).notNull(),
+  conditionStatus: text('condition_status')
+    .$type<'BARU' | 'BAIK' | 'RENOVASI_SELESAI'>()
+    .notNull(),
   documentationUrl: text('documentation_url'),
 })
 
-export const csrMealSchedules = sqliteTable('csr_meal_schedules', {
+export const csrMealSchedules = pgTable('csr_meal_schedules', {
   recordId: text('record_id')
     .primaryKey()
     .references(() => csrRecords.id, { onDelete: 'cascade' }),
@@ -91,18 +111,18 @@ export const csrMealSchedules = sqliteTable('csr_meal_schedules', {
   targetAudience: text('target_audience').notNull(),
   plannedPortions: integer('planned_portions').notNull(),
   realizedPortions: integer('realized_portions').notNull().default(0),
-  scheduleStatus: text('schedule_status', {
-    enum: ['AKAN_DATANG', 'BERLANGSUNG', 'SELESAI'],
-  }).notNull(),
+  scheduleStatus: text('schedule_status')
+    .$type<'AKAN_DATANG' | 'BERLANGSUNG' | 'SELESAI'>()
+    .notNull(),
   documentationUrl: text('documentation_url'),
 })
 
-export const csrQurbanAnimals = sqliteTable('csr_qurban_animals', {
+export const csrQurbanAnimals = pgTable('csr_qurban_animals', {
   recordId: text('record_id')
     .primaryKey()
     .references(() => csrRecords.id, { onDelete: 'cascade' }),
   hijriYear: text('hijri_year').notNull(),
-  animalType: text('animal_type', { enum: ['SAPI', 'KAMBING', 'DOMBA'] }).notNull(),
+  animalType: text('animal_type').$type<'SAPI' | 'KAMBING' | 'DOMBA'>().notNull(),
   animalCount: integer('animal_count').notNull(),
   weightClass: text('weight_class').notNull(),
   distributionLocation: text('distribution_location').notNull(),
@@ -110,7 +130,7 @@ export const csrQurbanAnimals = sqliteTable('csr_qurban_animals', {
   documentationUrl: text('documentation_url'),
 })
 
-export const csrLazisContributions = sqliteTable('csr_lazis_contributions', {
+export const csrLazisContributions = pgTable('csr_lazis_contributions', {
   recordId: text('record_id')
     .primaryKey()
     .references(() => csrRecords.id, { onDelete: 'cascade' }),
@@ -122,7 +142,7 @@ export const csrLazisContributions = sqliteTable('csr_lazis_contributions', {
   isVerified: integer('is_verified').notNull().default(1),
 })
 
-export const csrSubmissions = sqliteTable(
+export const csrSubmissions = pgTable(
   'csr_submissions',
   {
     id: text('id').primaryKey(),
@@ -131,15 +151,16 @@ export const csrSubmissions = sqliteTable(
       .notNull()
       .references(() => users.id),
     organizationName: text('organization_name').notNull(),
-    categoryCode: text('category_code', {
-      enum: [
-        'TEACHER_SUBSIDY',
-        'SARPRAS_ASSET',
-        'MEAL_SCHEDULE',
-        'QURBAN_ANIMAL',
-        'LAZIS_CONTRIBUTION',
-      ],
-    }).notNull(),
+    categoryCode: text('category_code')
+      .$type<
+        | 'TEACHER_SUBSIDY'
+        | 'STUDENT_SCHOLARSHIP'
+        | 'SARPRAS_ASSET'
+        | 'MEAL_SCHEDULE'
+        | 'QURBAN_ANIMAL'
+        | 'LAZIS_CONTRIBUTION'
+      >()
+      .notNull(),
     title: text('title').notNull(),
     background: text('background').notNull(),
     location: text('location').notNull(),
@@ -148,19 +169,19 @@ export const csrSubmissions = sqliteTable(
     requestedQuantity: integer('requested_quantity').notNull().default(1),
     targetBeneficiaries: integer('target_beneficiaries').notNull().default(1),
     categoryMetadataJson: text('category_metadata_json').notNull().default(sql`'{}'`),
-    status: text('status', {
-      enum: [
-        'DRAFT',
-        'SUBMITTED',
-        'UNDER_REVIEW',
-        'REVISION_REQUESTED',
-        'APPROVED',
-        'FUNDS_RELEASED',
-        'PROOF_SUBMITTED',
-        'DISBURSED',
-        'REJECTED',
-      ],
-    }).notNull(),
+    status: text('status')
+      .$type<
+        | 'DRAFT'
+        | 'SUBMITTED'
+        | 'UNDER_REVIEW'
+        | 'REVISION_REQUESTED'
+        | 'APPROVED'
+        | 'FUNDS_RELEASED'
+        | 'PROOF_SUBMITTED'
+        | 'DISBURSED'
+        | 'REJECTED'
+      >()
+      .notNull(),
     adminNote: text('admin_note'),
     convertedRecordId: text('converted_record_id').references(() => csrRecords.id, {
       onDelete: 'set null',
@@ -174,7 +195,7 @@ export const csrSubmissions = sqliteTable(
   ],
 )
 
-export const csrSubmissionLogs = sqliteTable(
+export const csrSubmissionLogs = pgTable(
   'csr_submission_logs',
   {
     id: text('id').primaryKey(),
@@ -184,55 +205,53 @@ export const csrSubmissionLogs = sqliteTable(
     actorUserId: text('actor_user_id')
       .notNull()
       .references(() => users.id),
-    fromStatus: text('from_status', {
-      enum: [
-        'DRAFT',
-        'SUBMITTED',
-        'UNDER_REVIEW',
-        'REVISION_REQUESTED',
-        'APPROVED',
-        'FUNDS_RELEASED',
-        'PROOF_SUBMITTED',
-        'DISBURSED',
-        'REJECTED',
-      ],
-    }),
-    toStatus: text('to_status', {
-      enum: [
-        'DRAFT',
-        'SUBMITTED',
-        'UNDER_REVIEW',
-        'REVISION_REQUESTED',
-        'APPROVED',
-        'FUNDS_RELEASED',
-        'PROOF_SUBMITTED',
-        'DISBURSED',
-        'REJECTED',
-      ],
-    }).notNull(),
+    fromStatus: text('from_status').$type<
+      | 'DRAFT'
+      | 'SUBMITTED'
+      | 'UNDER_REVIEW'
+      | 'REVISION_REQUESTED'
+      | 'APPROVED'
+      | 'FUNDS_RELEASED'
+      | 'PROOF_SUBMITTED'
+      | 'DISBURSED'
+      | 'REJECTED'
+    >(),
+    toStatus: text('to_status')
+      .$type<
+        | 'DRAFT'
+        | 'SUBMITTED'
+        | 'UNDER_REVIEW'
+        | 'REVISION_REQUESTED'
+        | 'APPROVED'
+        | 'FUNDS_RELEASED'
+        | 'PROOF_SUBMITTED'
+        | 'DISBURSED'
+        | 'REJECTED'
+      >()
+      .notNull(),
     note: text('note'),
     createdAt: text('created_at').notNull(),
   },
   (table) => [index('idx_csr_submission_logs_submission').on(table.submissionId)],
 )
 
-export const csrMediaAttachments = sqliteTable(
+export const csrMediaAttachments = pgTable(
   'csr_media_attachments',
   {
     id: text('id').primaryKey(),
-    ownerType: text('owner_type', { enum: ['RECORD', 'SUBMISSION'] }).notNull(),
+    ownerType: text('owner_type').$type<'RECORD' | 'SUBMISSION'>().notNull(),
     ownerId: text('owner_id').notNull(),
-    kind: text('kind', {
-      enum: [
-        'PROPOSAL',
-        'FIELD_PHOTO',
-        'IDENTITY_DOC',
-        'FUND_RELEASE_PROOF',
-        'HANDOVER_PROOF',
-        'PUBLIC_DOC',
-      ],
-    }).notNull(),
-    visibility: text('visibility', { enum: ['PUBLIC', 'PRIVATE'] }).notNull(),
+    kind: text('kind')
+      .$type<
+        | 'PROPOSAL'
+        | 'FIELD_PHOTO'
+        | 'IDENTITY_DOC'
+        | 'FUND_RELEASE_PROOF'
+        | 'HANDOVER_PROOF'
+        | 'PUBLIC_DOC'
+      >()
+      .notNull(),
+    visibility: text('visibility').$type<'PUBLIC' | 'PRIVATE'>().notNull(),
     originalFilename: text('original_filename').notNull(),
     fileKey: text('file_key').notNull(),
     mimeType: text('mime_type').notNull(),
@@ -249,6 +268,7 @@ export const schema = {
   users,
   csrRecords,
   csrTeacherSubsidies,
+  csrStudentScholarships,
   csrSarprasAssets,
   csrMealSchedules,
   csrQurbanAnimals,

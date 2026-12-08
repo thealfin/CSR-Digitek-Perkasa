@@ -66,6 +66,7 @@ export class PublicCsrCatalogService {
 
     const metrics: PublicImpactMetrics = {
       totalSubsidizedTeachers: 0,
+      totalScholarshipRecipients: 0,
       totalSarprasUnits: 0,
       totalMealPortions: 0,
       totalQurbanAnimals: 0,

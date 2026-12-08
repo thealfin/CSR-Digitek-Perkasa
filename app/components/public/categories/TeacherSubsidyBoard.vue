@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { GraduationCap, ShieldCheck } from 'lucide-vue-next'
+import { ExternalLink, GraduationCap, ShieldCheck } from 'lucide-vue-next'
 import type { PublicCsrItem, PublicTeacherSubsidyItem } from '#shared/types/csr'
 import { formatNumberID } from '#shared/utils/formatters'
 import StatusBadge from '~/components/common/StatusBadge.vue'
@@ -18,6 +18,10 @@ const props = withDefaults(
 const records = computed<PublicTeacherSubsidyItem[]>(() =>
   props.items.filter((item): item is PublicTeacherSubsidyItem => item.categoryCode === 'TEACHER_SUBSIDY'),
 )
+
+function resolveDocUrl(item: PublicTeacherSubsidyItem): string | null {
+  return item.coverImageUrl || item.publicAttachments?.[0]?.publicUrl || null
+}
 </script>
 
 <template>
@@ -59,8 +63,8 @@ const records = computed<PublicTeacherSubsidyItem[]>(() =>
       <div class="hidden overflow-hidden rounded-xl border border-border bg-surface md:block">
         <div class="overflow-x-auto">
           <table class="min-w-full divide-y divide-border text-left">
-            <thead class="bg-canvas">
-              <tr class="text-xs font-medium text-ink-subtle">
+            <thead class="bg-navy-900">
+              <tr class="text-xs font-medium text-slate-100">
                 <th scope="col" class="px-5 py-3">Pengajar</th>
                 <th scope="col" class="px-5 py-3">Lembaga</th>
                 <th scope="col" class="px-5 py-3">Bidang ajar</th>
@@ -76,8 +80,27 @@ const records = computed<PublicTeacherSubsidyItem[]>(() =>
                 class="hover:bg-canvas/70"
               >
                 <td class="px-5 py-3.5 align-top">
-                  <p class="font-medium text-ink">{{ item.maskedTeacherName }}</p>
-                  <p class="mt-0.5 line-clamp-1 text-xs text-ink-subtle">{{ item.title }}</p>
+                  <div class="flex items-start gap-3">
+                    <a
+                      v-if="resolveDocUrl(item)"
+                      :href="resolveDocUrl(item)!"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border bg-subtle"
+                      title="Lihat dokumentasi"
+                    >
+                      <img
+                        :src="resolveDocUrl(item)!"
+                        :alt="item.title"
+                        loading="lazy"
+                        class="h-full w-full object-cover"
+                      >
+                    </a>
+                    <div class="min-w-0">
+                      <p class="font-medium text-ink">{{ item.maskedTeacherName }}</p>
+                      <p class="mt-0.5 line-clamp-1 text-xs text-ink-subtle">{{ item.title }}</p>
+                    </div>
+                  </div>
                 </td>
                 <td class="px-5 py-3.5 align-top">
                   <p class="text-ink">{{ item.institutionName }}</p>
@@ -122,7 +145,19 @@ const records = computed<PublicTeacherSubsidyItem[]>(() =>
           <p class="text-xs text-ink-muted">{{ item.teachingField }} &middot; {{ item.subsidyPeriod }}</p>
           <div class="flex items-center justify-between border-t border-border pt-2.5 text-xs text-ink-subtle tabular-nums">
             <span>{{ item.region }} ({{ item.year }})</span>
-            <span>{{ formatNumberID(item.totalBeneficiaries) }} siswa</span>
+            <div class="flex items-center gap-3">
+              <span>{{ formatNumberID(item.totalBeneficiaries) }} siswa</span>
+              <a
+                v-if="resolveDocUrl(item)"
+                :href="resolveDocUrl(item)!"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 font-medium text-brand-hover hover:underline"
+              >
+                <span>Foto</span>
+                <ExternalLink class="h-3 w-3" />
+              </a>
+            </div>
           </div>
         </article>
       </div>

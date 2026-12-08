@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { uploadFileDirectToR2 } from '~/utils/directUpload'
 import {
   SUBMISSION_STATUS_LABELS,
   type AdminApplicantDto,
@@ -164,19 +165,43 @@ export const useAdminCsrStore = defineStore('adminCsr', () => {
     mutating.value = true
     error.value = null
     try {
-      const fd = new FormData()
+      const uploadTokens: string[] = []
+      const multipartFiles: File[] = []
+
       for (const file of files) {
-        fd.append('proof', file)
+        const uploaded = await uploadFileDirectToR2(file, {
+          kind: 'FUND_RELEASE_PROOF',
+          ownerType: 'SUBMISSION',
+        })
+        if (uploaded.mode === 'r2') {
+          uploadTokens.push(uploaded.uploadToken)
+        } else {
+          multipartFiles.push(uploaded.file)
+        }
       }
-      if (note?.trim()) {
-        fd.append('note', note.trim())
+
+      let body: FormData | Record<string, unknown>
+      if (multipartFiles.length > 0) {
+        const fd = new FormData()
+        for (const file of multipartFiles) {
+          fd.append('proof', file)
+        }
+        if (note?.trim()) {
+          fd.append('note', note.trim())
+        }
+        body = fd
+      } else {
+        body = {
+          uploadTokens,
+          note: note?.trim() || undefined,
+        }
       }
 
       const res = await $fetch<{ submission: CsrSubmissionDto }>(
         `/api/admin/submissions/${id}/release-funds`,
         {
           method: 'POST',
-          body: fd,
+          body,
         },
       )
       const idx = submissions.value.findIndex((s) => s.id === id)
@@ -209,19 +234,43 @@ export const useAdminCsrStore = defineStore('adminCsr', () => {
     mutating.value = true
     error.value = null
     try {
-      const fd = new FormData()
+      const uploadTokens: string[] = []
+      const multipartFiles: File[] = []
+
       for (const file of files) {
-        fd.append('proof', file)
+        const uploaded = await uploadFileDirectToR2(file, {
+          kind: 'FUND_RELEASE_PROOF',
+          ownerType: 'SUBMISSION',
+        })
+        if (uploaded.mode === 'r2') {
+          uploadTokens.push(uploaded.uploadToken)
+        } else {
+          multipartFiles.push(uploaded.file)
+        }
       }
-      if (note?.trim()) {
-        fd.append('note', note.trim())
+
+      let body: FormData | Record<string, unknown>
+      if (multipartFiles.length > 0) {
+        const fd = new FormData()
+        for (const file of multipartFiles) {
+          fd.append('proof', file)
+        }
+        if (note?.trim()) {
+          fd.append('note', note.trim())
+        }
+        body = fd
+      } else {
+        body = {
+          uploadTokens,
+          note: note?.trim() || undefined,
+        }
       }
 
       const res = await $fetch<{ submission: CsrSubmissionDto }>(
         `/api/admin/submissions/${id}/fund-release-proof`,
         {
           method: 'POST',
-          body: fd,
+          body,
         },
       )
       const idx = submissions.value.findIndex((s) => s.id === id)
@@ -336,7 +385,7 @@ export const useAdminCsrStore = defineStore('adminCsr', () => {
       })
       records.value = res.records ?? []
     } catch (err) {
-      error.value = extractAdminError(err, 'Gagal memuat data penyaluran 5 kategori CSR.')
+      error.value = extractAdminError(err, 'Gagal memuat data penyaluran 6 kategori CSR.')
     } finally {
       loadingRecords.value = false
     }
@@ -348,18 +397,37 @@ export const useAdminCsrStore = defineStore('adminCsr', () => {
     try {
       let body: FormData | Record<string, unknown>
       if (payload.photoFile) {
-        const fd = new FormData()
-        fd.append('categoryCode', payload.categoryCode)
-        fd.append('title', payload.title.trim())
-        fd.append('description', payload.description.trim())
-        fd.append('region', payload.region.trim())
-        fd.append('year', String(payload.year))
-        fd.append('status', payload.status)
-        fd.append('totalBeneficiaries', String(payload.totalBeneficiaries))
-        if (payload.coverImageUrl) fd.append('coverImageUrl', payload.coverImageUrl)
-        fd.append('detail', JSON.stringify(payload.detail))
-        fd.append('photo', payload.photoFile)
-        body = fd
+        const uploaded = await uploadFileDirectToR2(payload.photoFile, {
+          kind: 'PUBLIC_DOC',
+          ownerType: 'RECORD',
+        })
+        if (uploaded.mode === 'r2') {
+          body = {
+            categoryCode: payload.categoryCode,
+            title: payload.title.trim(),
+            description: payload.description.trim(),
+            region: payload.region.trim(),
+            year: payload.year,
+            status: payload.status,
+            totalBeneficiaries: payload.totalBeneficiaries,
+            coverImageUrl: payload.coverImageUrl ?? null,
+            detail: payload.detail,
+            photoUploadToken: uploaded.uploadToken,
+          }
+        } else {
+          const fd = new FormData()
+          fd.append('categoryCode', payload.categoryCode)
+          fd.append('title', payload.title.trim())
+          fd.append('description', payload.description.trim())
+          fd.append('region', payload.region.trim())
+          fd.append('year', String(payload.year))
+          fd.append('status', payload.status)
+          fd.append('totalBeneficiaries', String(payload.totalBeneficiaries))
+          if (payload.coverImageUrl) fd.append('coverImageUrl', payload.coverImageUrl)
+          fd.append('detail', JSON.stringify(payload.detail))
+          fd.append('photo', uploaded.file)
+          body = fd
+        }
       } else {
         body = {
           categoryCode: payload.categoryCode,
@@ -399,23 +467,44 @@ export const useAdminCsrStore = defineStore('adminCsr', () => {
     try {
       let body: FormData | Record<string, unknown>
       if (payload.photoFile) {
-        const fd = new FormData()
-        if (payload.title !== undefined) fd.append('title', payload.title.trim())
-        if (payload.description !== undefined) fd.append('description', payload.description.trim())
-        if (payload.region !== undefined) fd.append('region', payload.region.trim())
-        if (payload.year !== undefined) fd.append('year', String(payload.year))
-        if (payload.status !== undefined) fd.append('status', payload.status)
-        if (payload.totalBeneficiaries !== undefined) {
-          fd.append('totalBeneficiaries', String(payload.totalBeneficiaries))
+        const uploaded = await uploadFileDirectToR2(payload.photoFile, {
+          kind: 'PUBLIC_DOC',
+          ownerType: 'RECORD',
+        })
+        if (uploaded.mode === 'r2') {
+          const jsonBody: Record<string, unknown> = {
+            photoUploadToken: uploaded.uploadToken,
+          }
+          if (payload.title !== undefined) jsonBody.title = payload.title.trim()
+          if (payload.description !== undefined) jsonBody.description = payload.description.trim()
+          if (payload.region !== undefined) jsonBody.region = payload.region.trim()
+          if (payload.year !== undefined) jsonBody.year = payload.year
+          if (payload.status !== undefined) jsonBody.status = payload.status
+          if (payload.totalBeneficiaries !== undefined) {
+            jsonBody.totalBeneficiaries = payload.totalBeneficiaries
+          }
+          if (payload.coverImageUrl !== undefined) jsonBody.coverImageUrl = payload.coverImageUrl
+          if (payload.detail !== undefined) jsonBody.detail = payload.detail
+          body = jsonBody
+        } else {
+          const fd = new FormData()
+          if (payload.title !== undefined) fd.append('title', payload.title.trim())
+          if (payload.description !== undefined) fd.append('description', payload.description.trim())
+          if (payload.region !== undefined) fd.append('region', payload.region.trim())
+          if (payload.year !== undefined) fd.append('year', String(payload.year))
+          if (payload.status !== undefined) fd.append('status', payload.status)
+          if (payload.totalBeneficiaries !== undefined) {
+            fd.append('totalBeneficiaries', String(payload.totalBeneficiaries))
+          }
+          if (payload.coverImageUrl !== undefined && payload.coverImageUrl !== null) {
+            fd.append('coverImageUrl', payload.coverImageUrl)
+          }
+          if (payload.detail !== undefined) {
+            fd.append('detail', JSON.stringify(payload.detail))
+          }
+          fd.append('photo', uploaded.file)
+          body = fd
         }
-        if (payload.coverImageUrl !== undefined && payload.coverImageUrl !== null) {
-          fd.append('coverImageUrl', payload.coverImageUrl)
-        }
-        if (payload.detail !== undefined) {
-          fd.append('detail', JSON.stringify(payload.detail))
-        }
-        fd.append('photo', payload.photoFile)
-        body = fd
       } else {
         const jsonBody: Record<string, unknown> = {}
         if (payload.title !== undefined) jsonBody.title = payload.title.trim()

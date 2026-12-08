@@ -9,8 +9,12 @@ import FileDropzone from '~/components/common/FileDropzone.vue'
 import {
   CSR_CATEGORIES,
   CSR_CATEGORY_CODES,
+  EDUCATION_LEVELS,
+  EDUCATION_LEVEL_LABELS,
+  SCHOLARSHIP_FUNDING_LABELS,
   type CsrCategoryCode,
   type CsrFullRecord,
+  type EducationLevel,
   type LazisContributionDetail,
   type MealScheduleDetail,
   type MealScheduleStatus,
@@ -19,10 +23,13 @@ import {
   type RecordPublishStatus,
   type SarprasAssetDetail,
   type SarprasCondition,
+  type ScholarshipFundingType,
+  type ScholarshipStatus,
+  type StudentScholarshipDetail,
   type TeacherSubsidyDetail,
   type TeacherSubsidyStatus,
 } from '#shared/types/csr'
-import { maskPersonalName, redactReceiptRef } from '#shared/utils/formatters'
+import { formatRupiah, maskPersonalName, redactReceiptRef } from '#shared/utils/formatters'
 import type { AdminRecordPayload } from '~/stores/adminCsr'
 
 const props = defineProps<{
@@ -38,17 +45,24 @@ const emit = defineEmits<{
 }>()
 
 const isEdit = computed(() => Boolean(props.editingRecord))
-const todayIso = new Date().toISOString().slice(0, 10)
 const currentYear = new Date().getFullYear()
+
+type OptionalNumber = number | null
+
+function toNumberOrNull(val: OptionalNumber | string | undefined): number | null {
+  if (val === null || val === undefined || val === '') return null
+  const num = Number(val)
+  return Number.isFinite(num) ? num : null
+}
 
 const base = reactive({
   categoryCode: 'TEACHER_SUBSIDY' as CsrCategoryCode,
   title: '',
   description: '',
   region: '',
-  year: currentYear,
+  year: currentYear as OptionalNumber,
   status: 'PUBLISHED' as RecordPublishStatus,
-  totalBeneficiaries: 25,
+  totalBeneficiaries: null as OptionalNumber,
   coverImageUrl: '' as string,
 })
 
@@ -57,50 +71,64 @@ const teacherDetail = reactive({
   teacherFullName: '',
   institutionName: '',
   teachingField: '',
-  subsidyPeriod: `Semester I ${currentYear}`,
+  subsidyPeriod: '',
   subsidyStatus: 'AKTIF' as TeacherSubsidyStatus,
-  subsidyScheme: 'Tunjangan Bulanan Pengajar CSR',
-  monthlyAmountIdr: 1500000,
+  subsidyScheme: '',
+  monthlyAmountIdr: null as OptionalNumber,
+})
+
+const scholarshipDetail = reactive({
+  honorific: 'Sdr.',
+  studentFullName: '',
+  universityName: '',
+  studyProgram: '',
+  educationLevel: 'S1' as EducationLevel,
+  fundingType: 'PER_SEMESTER' as ScholarshipFundingType,
+  amountIdr: null as OptionalNumber,
+  semesterCount: null as OptionalNumber,
+  academicPeriod: '',
+  scholarshipStatus: 'AKTIF' as ScholarshipStatus,
+  documentationUrl: '',
 })
 
 const sarprasDetail = reactive({
   itemName: '',
-  unitCount: 5,
-  assetCategory: 'Perangkat Komputer & Lab',
+  unitCount: null as OptionalNumber,
+  assetCategory: '',
   recipientInstitution: '',
-  handoverDate: todayIso,
+  handoverDate: '',
   conditionStatus: 'BARU' as SarprasCondition,
-  documentationUrl: '/images/sarpras-lab-komputer.png',
+  documentationUrl: '',
 })
 
 const mealDetail = reactive({
   batchName: '',
-  scheduledDate: todayIso,
-  scheduledTime: '11:30 - 13:30 WIB',
+  scheduledDate: '',
+  scheduledTime: '',
   distributionPoint: '',
-  targetAudience: 'Jamaah & warga sekitar',
-  plannedPortions: 150,
-  realizedPortions: 0,
+  targetAudience: '',
+  plannedPortions: null as OptionalNumber,
+  realizedPortions: null as OptionalNumber,
   scheduleStatus: 'AKAN_DATANG' as MealScheduleStatus,
-  documentationUrl: '/images/nasi-kotak-jumat.png',
+  documentationUrl: '',
 })
 
 const qurbanDetail = reactive({
-  hijriYear: '1447 H',
+  hijriYear: '',
   animalType: 'SAPI' as QurbanAnimalType,
-  animalCount: 1,
-  weightClass: 'Bobot 450-500 kg (Kelas A)',
+  animalCount: null as OptionalNumber,
+  weightClass: '',
   distributionLocation: '',
-  estimatedPackages: 180,
-  documentationUrl: '/images/qurban-distribusi.png',
+  estimatedPackages: null as OptionalNumber,
+  documentationUrl: '',
 })
 
 const lazisDetail = reactive({
-  lazisName: 'BAZNAS Nasional',
-  programType: 'Zakat Perusahaan & Beasiswa',
-  amountIdr: 25000000,
-  disbursedAt: todayIso,
-  receiptReference: `BAZNAS-${currentYear}-001234`,
+  lazisName: '',
+  programType: '',
+  amountIdr: null as OptionalNumber,
+  disbursedAt: '',
+  receiptReference: '',
   isVerified: true,
 })
 
@@ -134,6 +162,21 @@ function hydrate() {
         subsidyScheme: d.subsidyScheme,
         monthlyAmountIdr: d.monthlyAmountIdr,
       })
+    } else if (rec.categoryCode === 'STUDENT_SCHOLARSHIP') {
+      const d = rec.detail as StudentScholarshipDetail
+      Object.assign(scholarshipDetail, {
+        honorific: d.honorific,
+        studentFullName: d.studentFullName,
+        universityName: d.universityName,
+        studyProgram: d.studyProgram,
+        educationLevel: d.educationLevel,
+        fundingType: d.fundingType,
+        amountIdr: d.amountIdr,
+        semesterCount: d.semesterCount,
+        academicPeriod: d.academicPeriod,
+        scholarshipStatus: d.scholarshipStatus,
+        documentationUrl: d.documentationUrl || rec.coverImageUrl || '',
+      })
     } else if (rec.categoryCode === 'SARPRAS_ASSET') {
       const d = rec.detail as SarprasAssetDetail
       Object.assign(sarprasDetail, {
@@ -143,7 +186,7 @@ function hydrate() {
         recipientInstitution: d.recipientInstitution,
         handoverDate: d.handoverDate,
         conditionStatus: d.conditionStatus,
-        documentationUrl: d.documentationUrl || rec.coverImageUrl || '/images/sarpras-lab-komputer.png',
+        documentationUrl: d.documentationUrl || rec.coverImageUrl || '',
       })
     } else if (rec.categoryCode === 'MEAL_SCHEDULE') {
       const d = rec.detail as MealScheduleDetail
@@ -156,7 +199,7 @@ function hydrate() {
         plannedPortions: d.plannedPortions,
         realizedPortions: d.realizedPortions,
         scheduleStatus: d.scheduleStatus,
-        documentationUrl: d.documentationUrl || rec.coverImageUrl || '/images/nasi-kotak-jumat.png',
+        documentationUrl: d.documentationUrl || rec.coverImageUrl || '',
       })
     } else if (rec.categoryCode === 'QURBAN_ANIMAL') {
       const d = rec.detail as QurbanAnimalDetail
@@ -167,7 +210,7 @@ function hydrate() {
         weightClass: d.weightClass,
         distributionLocation: d.distributionLocation,
         estimatedPackages: d.estimatedPackages,
-        documentationUrl: d.documentationUrl || rec.coverImageUrl || '/images/qurban-distribusi.png',
+        documentationUrl: d.documentationUrl || rec.coverImageUrl || '',
       })
     } else if (rec.categoryCode === 'LAZIS_CONTRIBUTION') {
       const d = rec.detail as LazisContributionDetail
@@ -187,7 +230,7 @@ function hydrate() {
     base.region = ''
     base.year = currentYear
     base.status = 'PUBLISHED'
-    base.totalBeneficiaries = 25
+    base.totalBeneficiaries = null
     base.coverImageUrl = ''
 
     Object.assign(teacherDetail, {
@@ -195,46 +238,59 @@ function hydrate() {
       teacherFullName: '',
       institutionName: '',
       teachingField: '',
-      subsidyPeriod: `Semester I ${currentYear}`,
+      subsidyPeriod: '',
       subsidyStatus: 'AKTIF',
-      subsidyScheme: 'Tunjangan Bulanan Pengajar CSR',
-      monthlyAmountIdr: 1500000,
+      subsidyScheme: '',
+      monthlyAmountIdr: null,
+    })
+    Object.assign(scholarshipDetail, {
+      honorific: 'Sdr.',
+      studentFullName: '',
+      universityName: '',
+      studyProgram: '',
+      educationLevel: 'S1',
+      fundingType: 'PER_SEMESTER',
+      amountIdr: null,
+      semesterCount: null,
+      academicPeriod: '',
+      scholarshipStatus: 'AKTIF',
+      documentationUrl: '',
     })
     Object.assign(sarprasDetail, {
       itemName: '',
-      unitCount: 5,
-      assetCategory: 'Perangkat Komputer & Lab',
+      unitCount: null,
+      assetCategory: '',
       recipientInstitution: '',
-      handoverDate: todayIso,
+      handoverDate: '',
       conditionStatus: 'BARU',
-      documentationUrl: '/images/sarpras-lab-komputer.png',
+      documentationUrl: '',
     })
     Object.assign(mealDetail, {
       batchName: '',
-      scheduledDate: todayIso,
-      scheduledTime: '11:30 - 13:30 WIB',
+      scheduledDate: '',
+      scheduledTime: '',
       distributionPoint: '',
-      targetAudience: 'Jamaah & warga sekitar',
-      plannedPortions: 150,
-      realizedPortions: 0,
+      targetAudience: '',
+      plannedPortions: null,
+      realizedPortions: null,
       scheduleStatus: 'AKAN_DATANG',
-      documentationUrl: '/images/nasi-kotak-jumat.png',
+      documentationUrl: '',
     })
     Object.assign(qurbanDetail, {
-      hijriYear: '1447 H',
+      hijriYear: '',
       animalType: 'SAPI',
-      animalCount: 1,
-      weightClass: 'Bobot 450-500 kg (Kelas A)',
+      animalCount: null,
+      weightClass: '',
       distributionLocation: '',
-      estimatedPackages: 180,
-      documentationUrl: '/images/qurban-distribusi.png',
+      estimatedPackages: null,
+      documentationUrl: '',
     })
     Object.assign(lazisDetail, {
-      lazisName: 'BAZNAS Nasional',
-      programType: 'Zakat Perusahaan & Beasiswa',
-      amountIdr: 25000000,
-      disbursedAt: todayIso,
-      receiptReference: `BAZNAS-${currentYear}-001234`,
+      lazisName: '',
+      programType: '',
+      amountIdr: null,
+      disbursedAt: '',
+      receiptReference: '',
       isVerified: true,
     })
   }
@@ -248,20 +304,32 @@ watch(
   { immediate: true },
 )
 
-const maskedTeacherPreview = computed(() =>
-  maskPersonalName(teacherDetail.honorific, teacherDetail.teacherFullName || 'Ahmad Rohim'),
-)
+const maskedTeacherPreview = computed(() => {
+  const fullName = teacherDetail.teacherFullName.trim()
+  if (!fullName) return 'Pratinjau muncul setelah nama diisi'
+  return maskPersonalName(teacherDetail.honorific, fullName)
+})
 
-const redactedReceiptPreview = computed(() =>
-  redactReceiptRef(lazisDetail.receiptReference || `BAZNAS-${currentYear}-001234`),
-)
+const maskedStudentPreview = computed(() => {
+  const fullName = scholarshipDetail.studentFullName.trim()
+  if (!fullName) return 'Pratinjau muncul setelah nama diisi'
+  return maskPersonalName(scholarshipDetail.honorific, fullName)
+})
 
-const supportsPhotoUpload = computed(
-  () =>
-    base.categoryCode === 'SARPRAS_ASSET' ||
-    base.categoryCode === 'MEAL_SCHEDULE' ||
-    base.categoryCode === 'QURBAN_ANIMAL',
-)
+const scholarshipTotalPreview = computed(() => {
+  const amount = Math.max(0, toNumberOrNull(scholarshipDetail.amountIdr) ?? 0)
+  const semesters =
+    scholarshipDetail.fundingType === 'PER_SEMESTER'
+      ? Math.max(0, toNumberOrNull(scholarshipDetail.semesterCount) ?? 0)
+      : 1
+  return amount * semesters
+})
+
+const redactedReceiptPreview = computed(() => {
+  const refCode = lazisDetail.receiptReference.trim()
+  if (!refCode) return 'Pratinjau muncul setelah nomor diisi'
+  return redactReceiptRef(refCode)
+})
 
 function buildCategoryDetail(): Record<string, unknown> {
   switch (base.categoryCode) {
@@ -274,12 +342,31 @@ function buildCategoryDetail(): Record<string, unknown> {
         subsidyPeriod: teacherDetail.subsidyPeriod.trim(),
         subsidyStatus: teacherDetail.subsidyStatus,
         subsidyScheme: teacherDetail.subsidyScheme.trim(),
-        monthlyAmountIdr: Number(teacherDetail.monthlyAmountIdr) || 0,
+        monthlyAmountIdr: Math.max(0, toNumberOrNull(teacherDetail.monthlyAmountIdr) ?? 0),
       }
+    case 'STUDENT_SCHOLARSHIP': {
+      const normalizedSemesters =
+        scholarshipDetail.fundingType === 'LUMP_SUM'
+          ? 1
+          : Math.max(1, toNumberOrNull(scholarshipDetail.semesterCount) ?? 1)
+      return {
+        honorific: scholarshipDetail.honorific.trim(),
+        studentFullName: scholarshipDetail.studentFullName.trim(),
+        universityName: scholarshipDetail.universityName.trim(),
+        studyProgram: scholarshipDetail.studyProgram.trim(),
+        educationLevel: scholarshipDetail.educationLevel,
+        fundingType: scholarshipDetail.fundingType,
+        amountIdr: Math.max(0, toNumberOrNull(scholarshipDetail.amountIdr) ?? 0),
+        semesterCount: normalizedSemesters,
+        academicPeriod: scholarshipDetail.academicPeriod.trim(),
+        scholarshipStatus: scholarshipDetail.scholarshipStatus,
+        documentationUrl: scholarshipDetail.documentationUrl.trim() || null,
+      }
+    }
     case 'SARPRAS_ASSET':
       return {
         itemName: sarprasDetail.itemName.trim(),
-        unitCount: Math.max(1, Number(sarprasDetail.unitCount) || 1),
+        unitCount: Math.max(1, toNumberOrNull(sarprasDetail.unitCount) ?? 1),
         assetCategory: sarprasDetail.assetCategory.trim(),
         recipientInstitution: sarprasDetail.recipientInstitution.trim(),
         handoverDate: sarprasDetail.handoverDate.trim(),
@@ -293,8 +380,8 @@ function buildCategoryDetail(): Record<string, unknown> {
         scheduledTime: mealDetail.scheduledTime.trim(),
         distributionPoint: mealDetail.distributionPoint.trim(),
         targetAudience: mealDetail.targetAudience.trim(),
-        plannedPortions: Math.max(1, Number(mealDetail.plannedPortions) || 1),
-        realizedPortions: Math.max(0, Number(mealDetail.realizedPortions) || 0),
+        plannedPortions: Math.max(1, toNumberOrNull(mealDetail.plannedPortions) ?? 1),
+        realizedPortions: Math.max(0, toNumberOrNull(mealDetail.realizedPortions) ?? 0),
         scheduleStatus: mealDetail.scheduleStatus,
         documentationUrl: mealDetail.documentationUrl.trim() || null,
       }
@@ -302,17 +389,17 @@ function buildCategoryDetail(): Record<string, unknown> {
       return {
         hijriYear: qurbanDetail.hijriYear.trim(),
         animalType: qurbanDetail.animalType,
-        animalCount: Math.max(1, Number(qurbanDetail.animalCount) || 1),
+        animalCount: Math.max(1, toNumberOrNull(qurbanDetail.animalCount) ?? 1),
         weightClass: qurbanDetail.weightClass.trim(),
         distributionLocation: qurbanDetail.distributionLocation.trim(),
-        estimatedPackages: Math.max(1, Number(qurbanDetail.estimatedPackages) || 1),
+        estimatedPackages: Math.max(1, toNumberOrNull(qurbanDetail.estimatedPackages) ?? 1),
         documentationUrl: qurbanDetail.documentationUrl.trim() || null,
       }
     case 'LAZIS_CONTRIBUTION':
       return {
         lazisName: lazisDetail.lazisName.trim(),
         programType: lazisDetail.programType.trim(),
-        amountIdr: Math.max(100000, Number(lazisDetail.amountIdr) || 100000),
+        amountIdr: Math.max(0, toNumberOrNull(lazisDetail.amountIdr) ?? 0),
         disbursedAt: lazisDetail.disbursedAt.trim(),
         receiptReference: lazisDetail.receiptReference.trim(),
         isVerified: Boolean(lazisDetail.isVerified),
@@ -335,8 +422,49 @@ function handleSubmit() {
     return
   }
 
+  if (base.categoryCode === 'STUDENT_SCHOLARSHIP') {
+    const amt = toNumberOrNull(scholarshipDetail.amountIdr)
+    if (!amt || amt < 100000) {
+      formError.value = 'Nominal beasiswa minimal Rp 100.000.'
+      return
+    }
+    if (scholarshipDetail.fundingType === 'PER_SEMESTER') {
+      const sem = toNumberOrNull(scholarshipDetail.semesterCount)
+      if (!sem || sem < 1) {
+        formError.value = 'Jumlah semester minimal 1.'
+        return
+      }
+    }
+  } else if (base.categoryCode === 'SARPRAS_ASSET') {
+    const units = toNumberOrNull(sarprasDetail.unitCount)
+    if (!units || units < 1) {
+      formError.value = 'Jumlah unit aset minimal 1.'
+      return
+    }
+  } else if (base.categoryCode === 'MEAL_SCHEDULE') {
+    const planned = toNumberOrNull(mealDetail.plannedPortions)
+    if (!planned || planned < 1) {
+      formError.value = 'Rencana porsi minimal 1.'
+      return
+    }
+  } else if (base.categoryCode === 'QURBAN_ANIMAL') {
+    const cnt = toNumberOrNull(qurbanDetail.animalCount)
+    const pkg = toNumberOrNull(qurbanDetail.estimatedPackages)
+    if (!cnt || cnt < 1 || !pkg || pkg < 1) {
+      formError.value = 'Jumlah ekor dan estimasi paket daging wajib diisi minimal 1.'
+      return
+    }
+  } else if (base.categoryCode === 'LAZIS_CONTRIBUTION') {
+    const amt = toNumberOrNull(lazisDetail.amountIdr)
+    if (!amt || amt < 100000) {
+      formError.value = 'Nominal penyaluran LAZIS minimal Rp 100.000.'
+      return
+    }
+  }
+
   let coverImageUrl: string | null = base.coverImageUrl.trim() || null
   if (!coverImageUrl) {
+    if (base.categoryCode === 'STUDENT_SCHOLARSHIP') coverImageUrl = scholarshipDetail.documentationUrl || null
     if (base.categoryCode === 'SARPRAS_ASSET') coverImageUrl = sarprasDetail.documentationUrl || null
     if (base.categoryCode === 'MEAL_SCHEDULE') coverImageUrl = mealDetail.documentationUrl || null
     if (base.categoryCode === 'QURBAN_ANIMAL') coverImageUrl = qurbanDetail.documentationUrl || null
@@ -347,12 +475,12 @@ function handleSubmit() {
     title: base.title.trim(),
     description: base.description.trim(),
     region: base.region.trim(),
-    year: Number(base.year) || currentYear,
+    year: toNumberOrNull(base.year) ?? currentYear,
     status: base.status,
-    totalBeneficiaries: Math.max(0, Number(base.totalBeneficiaries) || 0),
+    totalBeneficiaries: Math.max(0, toNumberOrNull(base.totalBeneficiaries) ?? 0),
     coverImageUrl,
     detail: buildCategoryDetail(),
-    photoFile: supportsPhotoUpload.value ? photoFile.value : null,
+    photoFile: photoFile.value,
   }
 
   emit('save', payload, props.editingRecord?.id)
@@ -450,8 +578,8 @@ function handleSubmit() {
               v-model="base.title"
               type="text"
               required
-              placeholder="Contoh: Bantuan 8 Unit Komputer Lab Madrasah Al-Falah"
-              class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-brand"
+              placeholder="Masukkan judul program CSR, misal: Bantuan Komputer Lab Madrasah"
+              class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
             >
           </div>
 
@@ -464,8 +592,8 @@ function handleSubmit() {
               v-model="base.description"
               rows="2"
               required
-              placeholder="Ringkasan realisasi program yang akan ditampilkan secara transparan kepada publik..."
-              class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-brand"
+              placeholder="Masukkan ringkasan realisasi program yang akan ditampilkan secara terbuka kepada publik"
+              class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
             />
           </div>
 
@@ -479,8 +607,8 @@ function handleSubmit() {
                 v-model="base.region"
                 type="text"
                 required
-                placeholder="Jakarta Selatan"
-                class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-brand"
+                placeholder="Masukkan nama wilayah, misal: Way Halim, Bandar Lampung"
+                class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
               >
             </div>
 
@@ -495,7 +623,8 @@ function handleSubmit() {
                 min="2020"
                 max="2100"
                 required
-                class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums focus:border-brand"
+                placeholder="Masukkan tahun, misal: 2026"
+                class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
               >
             </div>
 
@@ -508,7 +637,8 @@ function handleSubmit() {
                 v-model.number="base.totalBeneficiaries"
                 type="number"
                 min="0"
-                class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums focus:border-brand"
+                placeholder="Masukkan jumlah penerima, misal: 25"
+                class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
               >
             </div>
           </div>
@@ -553,8 +683,8 @@ function handleSubmit() {
                     v-model="teacherDetail.teacherFullName"
                     type="text"
                     required
-                    placeholder="Contoh: Ahmad Rohim"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan nama lengkap pengajar, misal: Ahmad Rohim"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -566,8 +696,8 @@ function handleSubmit() {
                     v-model="teacherDetail.institutionName"
                     type="text"
                     required
-                    placeholder="Madrasah Al-Hikmah"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan nama lembaga, misal: Madrasah Al-Hikmah"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
                 <div>
@@ -576,8 +706,8 @@ function handleSubmit() {
                     v-model="teacherDetail.teachingField"
                     type="text"
                     required
-                    placeholder="Tahfidz & Bahasa Arab / Matematika"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan bidang ajar, misal: Tahfidz & Bahasa Arab"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -589,8 +719,8 @@ function handleSubmit() {
                     v-model="teacherDetail.subsidyPeriod"
                     type="text"
                     required
-                    placeholder="Semester I 2026"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan periode subsidi, misal: Semester I 2026"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
                 <div>
@@ -610,7 +740,8 @@ function handleSubmit() {
                     type="number"
                     min="0"
                     step="50000"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+                    placeholder="Masukkan nominal bulanan, misal: 1500000"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -621,8 +752,8 @@ function handleSubmit() {
                   v-model="teacherDetail.subsidyScheme"
                   type="text"
                   required
-                  placeholder="Tunjangan Bulanan Pengajar CSR"
-                  class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                  placeholder="Masukkan skema subsidi, misal: Tunjangan Bulanan Pengajar"
+                  class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                 >
               </div>
             </template>
@@ -636,8 +767,8 @@ function handleSubmit() {
                     v-model="sarprasDetail.itemName"
                     type="text"
                     required
-                    placeholder="PC Desktop Core i5 & Meja Lab"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan nama aset, misal: Komputer Desktop & Meja Lab"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
                 <div>
@@ -647,7 +778,8 @@ function handleSubmit() {
                     type="number"
                     min="1"
                     required
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+                    placeholder="Masukkan jumlah unit, misal: 5"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -659,8 +791,8 @@ function handleSubmit() {
                     v-model="sarprasDetail.assetCategory"
                     type="text"
                     required
-                    placeholder="Perangkat Komputer / Proyektor / Furnitur"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan kategori aset, misal: Perangkat Komputer atau Furnitur"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
                 <div>
@@ -669,8 +801,8 @@ function handleSubmit() {
                     v-model="sarprasDetail.recipientInstitution"
                     type="text"
                     required
-                    placeholder="MTs Nurul Iman Depok"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan nama lembaga penerima, misal: MTs Al-Hikmah Kalianda"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -708,8 +840,8 @@ function handleSubmit() {
                     v-model="mealDetail.batchName"
                     type="text"
                     required
-                    placeholder="Jumat Berkah Batch #24"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan nama kegiatan, misal: Jumat Berkah Batch #01"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
                 <div>
@@ -741,8 +873,8 @@ function handleSubmit() {
                     v-model="mealDetail.scheduledTime"
                     type="text"
                     required
-                    placeholder="11:30 - 13:30 WIB"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan rentang jam, misal: 11:30 - 13:30 WIB"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -754,8 +886,8 @@ function handleSubmit() {
                     v-model="mealDetail.distributionPoint"
                     type="text"
                     required
-                    placeholder="Masjid Raya Al-Ikhlas & Sekitar Stasiun"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan titik lokasi, misal: Masjid Al-Falah Gedong Tataan"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
                 <div>
@@ -764,8 +896,8 @@ function handleSubmit() {
                     v-model="mealDetail.targetAudience"
                     type="text"
                     required
-                    placeholder="Pekerja harian, ojol, & warga sekitar"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan kelompok penerima, misal: Pekerja harian & warga sekitar"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -778,7 +910,8 @@ function handleSubmit() {
                     type="number"
                     min="1"
                     required
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+                    placeholder="Masukkan jumlah porsi rencana, misal: 150"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle"
                   >
                 </div>
                 <div>
@@ -787,7 +920,8 @@ function handleSubmit() {
                     v-model.number="mealDetail.realizedPortions"
                     type="number"
                     min="0"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+                    placeholder="Masukkan jumlah porsi terealisasi, misal: 150"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -802,8 +936,8 @@ function handleSubmit() {
                     v-model="qurbanDetail.hijriYear"
                     type="text"
                     required
-                    placeholder="1447 H"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan tahun hijriah, misal: 1447 H"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
                 <div>
@@ -824,7 +958,8 @@ function handleSubmit() {
                     type="number"
                     min="1"
                     required
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+                    placeholder="Masukkan jumlah ekor, misal: 1"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -836,8 +971,8 @@ function handleSubmit() {
                     v-model="qurbanDetail.weightClass"
                     type="text"
                     required
-                    placeholder="Bobot 450-500 kg (Kelas A)"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan bobot hewan qurban, misal: Bobot 450-500 kg"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
                 <div>
@@ -847,7 +982,8 @@ function handleSubmit() {
                     type="number"
                     min="1"
                     required
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+                    placeholder="Masukkan perkiraan paket daging, misal: 160"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -858,8 +994,8 @@ function handleSubmit() {
                   v-model="qurbanDetail.distributionLocation"
                   type="text"
                   required
-                  placeholder="Masjid Jami Al-Barokah & Desa Binaan Bogor"
-                  class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                  placeholder="Masukkan lokasi distribusi, misal: Masjid Al-Ikhlas Sukoharjo"
+                  class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                 >
               </div>
             </template>
@@ -883,8 +1019,8 @@ function handleSubmit() {
                     v-model="lazisDetail.lazisName"
                     type="text"
                     required
-                    placeholder="BAZNAS / LAZISMU / Dompet Dhuafa"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan nama lembaga LAZIS, misal: BAZNAS Provinsi Lampung"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
                 <div>
@@ -893,8 +1029,8 @@ function handleSubmit() {
                     v-model="lazisDetail.programType"
                     type="text"
                     required
-                    placeholder="Zakat Perusahaan / Infak Tanggap Bencana"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                    placeholder="Masukkan jenis penyaluran, misal: Zakat Perusahaan"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -908,7 +1044,8 @@ function handleSubmit() {
                     min="100000"
                     step="100000"
                     required
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+                    placeholder="Masukkan nominal (Rp), misal: 25000000"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle"
                   >
                 </div>
                 <div>
@@ -926,8 +1063,8 @@ function handleSubmit() {
                     v-model="lazisDetail.receiptReference"
                     type="text"
                     required
-                    placeholder="BAZNAS-2026-0098412"
-                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-ink"
+                    placeholder="Masukkan nomor bukti setor, misal: BAZNAS-LPG-2026-00412"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-ink placeholder:font-sans placeholder:text-ink-subtle"
                   >
                 </div>
               </div>
@@ -942,12 +1079,175 @@ function handleSubmit() {
               </label>
             </template>
 
-            <!-- Photo Upload for Sarpras, Meal, Qurban -->
-            <div v-if="supportsPhotoUpload" class="pt-1">
+            <!-- 6. STUDENT_SCHOLARSHIP -->
+            <template v-else-if="base.categoryCode === 'STUDENT_SCHOLARSHIP'">
+              <div class="rounded-lg border border-emerald-200 bg-verified-soft px-3.5 py-2.5 text-xs text-emerald-900">
+                <div class="flex flex-wrap items-center gap-1.5 font-semibold">
+                  <ShieldCheck class="h-4 w-4 text-verified" />
+                  Pratinjau Penyamaran Nama Publik (UU PDP):
+                  <span class="rounded bg-white px-2 py-0.5 font-mono text-ink">
+                    {{ maskedStudentPreview }}
+                  </span>
+                </div>
+                <p class="mt-1 text-[11px] text-emerald-800">
+                  Nama lengkap mahasiswa disamarkan otomatis; jenjang, skema, dan nominal beasiswa ditampilkan terbuka di halaman publik.
+                </p>
+              </div>
+
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                <div>
+                  <label class="mb-1 block text-xs font-semibold text-ink">Sapaan</label>
+                  <select
+                    v-model="scholarshipDetail.honorific"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                  >
+                    <option value="Sdr.">Sdr.</option>
+                    <option value="Sdri.">Sdri.</option>
+                    <option value="Bpk.">Bpk.</option>
+                    <option value="Ibu">Ibu</option>
+                  </select>
+                </div>
+                <div class="sm:col-span-3">
+                  <label class="mb-1 block text-xs font-semibold text-ink">Nama Lengkap Mahasiswa (Privat)</label>
+                  <input
+                    v-model="scholarshipDetail.studentFullName"
+                    type="text"
+                    required
+                    placeholder="Masukkan nama lengkap mahasiswa, misal: Nadia Azzahra Putri"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
+                  >
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label class="mb-1 block text-xs font-semibold text-ink">Perguruan Tinggi / Kampus</label>
+                  <input
+                    v-model="scholarshipDetail.universityName"
+                    type="text"
+                    required
+                    placeholder="Masukkan nama kampus, misal: Universitas Lampung"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
+                  >
+                </div>
+                <div>
+                  <label class="mb-1 block text-xs font-semibold text-ink">Program Studi / Jurusan</label>
+                  <input
+                    v-model="scholarshipDetail.studyProgram"
+                    type="text"
+                    required
+                    placeholder="Masukkan program studi, misal: Teknik Informatika"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
+                  >
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label class="mb-1 block text-xs font-semibold text-ink">Jenjang Pendidikan</label>
+                  <select
+                    v-model="scholarshipDetail.educationLevel"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                  >
+                    <option v-for="lvl in EDUCATION_LEVELS" :key="lvl" :value="lvl">
+                      {{ EDUCATION_LEVEL_LABELS[lvl] }}
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label class="mb-1 block text-xs font-semibold text-ink">Skema Penyaluran</label>
+                  <select
+                    v-model="scholarshipDetail.fundingType"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                  >
+                    <option value="PER_SEMESTER">{{ SCHOLARSHIP_FUNDING_LABELS.PER_SEMESTER }}</option>
+                    <option value="LUMP_SUM">{{ SCHOLARSHIP_FUNDING_LABELS.LUMP_SUM }}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="mb-1 block text-xs font-semibold text-ink">Status Beasiswa</label>
+                  <select
+                    v-model="scholarshipDetail.scholarshipStatus"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink"
+                  >
+                    <option value="AKTIF">Aktif</option>
+                    <option value="LULUS">Lulus</option>
+                    <option value="SELESAI">Selesai</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label class="mb-1 block text-xs font-semibold text-ink">
+                    {{ scholarshipDetail.fundingType === 'PER_SEMESTER' ? 'Nominal per Semester (IDR)' : 'Nominal Sekaligus (IDR)' }}
+                  </label>
+                  <input
+                    v-model.number="scholarshipDetail.amountIdr"
+                    type="number"
+                    min="100000"
+                    step="100000"
+                    required
+                    placeholder="Masukkan nominal (Rp), misal: 3500000"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle"
+                  >
+                </div>
+                <div v-if="scholarshipDetail.fundingType === 'PER_SEMESTER'">
+                  <label class="mb-1 block text-xs font-semibold text-ink">Jumlah Semester</label>
+                  <input
+                    v-model.number="scholarshipDetail.semesterCount"
+                    type="number"
+                    min="1"
+                    max="14"
+                    required
+                    placeholder="Masukkan jumlah semester, misal: 2"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink tabular-nums placeholder:text-ink-subtle"
+                  >
+                </div>
+                <div :class="scholarshipDetail.fundingType === 'PER_SEMESTER' ? '' : 'sm:col-span-2'">
+                  <label class="mb-1 block text-xs font-semibold text-ink">Periode Akademik</label>
+                  <input
+                    v-model="scholarshipDetail.academicPeriod"
+                    type="text"
+                    required
+                    placeholder="Masukkan periode akademik, misal: Tahun Akademik 2026/2027"
+                    class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
+                  >
+                </div>
+              </div>
+
+              <p class="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-ink-muted tabular-nums">
+                Total penyaluran tercatat:
+                <strong class="font-semibold text-navy-900">{{ formatRupiah(scholarshipTotalPreview) }}</strong>
+                <template v-if="scholarshipDetail.fundingType === 'PER_SEMESTER' && (scholarshipDetail.amountIdr ?? 0) > 0 && (scholarshipDetail.semesterCount ?? 0) > 0">
+                  ({{ formatRupiah(scholarshipDetail.amountIdr ?? 0) }} &times; {{ scholarshipDetail.semesterCount }} semester)
+                </template>
+                <template v-else-if="scholarshipDetail.fundingType === 'LUMP_SUM'">
+                  (nominal sekaligus)
+                </template>
+              </p>
+            </template>
+
+            <!-- Photo Upload to Cloudflare R2 for ALL 6 CSR Categories -->
+            <div class="space-y-2.5 pt-1">
+              <div
+                v-if="base.coverImageUrl && !photoFile"
+                class="flex items-center gap-3 rounded-lg border border-border bg-surface p-2.5"
+              >
+                <img
+                  :src="base.coverImageUrl"
+                  alt="Pratinjau foto tersimpan di R2"
+                  class="h-12 w-16 shrink-0 rounded border border-border object-cover"
+                >
+                <div class="min-w-0 text-xs">
+                  <p class="font-medium text-ink">Foto dokumentasi tersimpan di Cloudflare R2</p>
+                  <p class="truncate font-mono text-[11px] text-ink-subtle">{{ base.coverImageUrl }}</p>
+                </div>
+              </div>
               <FileDropzone
                 v-model="photoFile"
                 label="Foto Dokumentasi Publik (Opsional)"
-                hint="Unggah foto baru (JPG/PNG/WebP, maks. 5 MB) atau gunakan dokumentasi bawaan."
+                hint="Unggah foto dokumentasi (JPG/PNG/WebP, maks. 5 MB). Disimpan di Cloudflare R2 dan dilayani via /media/MM/DD/id."
                 accept=".jpg,.jpeg,.png,.webp"
                 :max-size-mb="5"
                 :existing-filename="base.coverImageUrl || undefined"
@@ -969,7 +1269,7 @@ function handleSubmit() {
             type="submit"
             form="admin-record-form"
             :disabled="mutating"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-hover disabled:opacity-60"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-navy-800 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-navy-900 disabled:opacity-60"
           >
             <Loader2 v-if="mutating" class="h-4 w-4 animate-spin" />
             <Save v-else class="h-4 w-4" />

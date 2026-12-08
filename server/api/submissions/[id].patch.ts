@@ -160,7 +160,15 @@ export default defineEventHandler(async (event) => {
       revisionNote,
     })
 
-    // 2. Upload any new or replacement attachments
+    // 2. Register pre-uploaded R2 files and/or upload multipart replacement attachments
+    const uploadTokens = Array.isArray(rawFields.uploadTokens)
+      ? rawFields.uploadTokens.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+      : []
+
+    for (const token of uploadTokens) {
+      await submissionWorkflowService.registerPreuploadedSubmissionAttachment(user, id, token)
+    }
+
     for (const file of uploadedFiles) {
       await submissionWorkflowService.uploadSubmissionAttachment(user, id, {
         buffer: file.buffer,

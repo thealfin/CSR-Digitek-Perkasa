@@ -25,7 +25,7 @@ data/*.sqlite*
 *.db-*
 
 # Uploaded & seeded storage files (contains UU PDP private documents)
-storage/
+/storage/
 
 # Generated Archify diagrams & build artifacts
 .archify/

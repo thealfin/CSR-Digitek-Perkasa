@@ -125,7 +125,7 @@ export class QurbanAnimalHandler
       weightClass: meta.weightClass || 'Kelas Standar CSR Terverifikasi',
       distributionLocation: meta.distributionLocation || `${submission.organizationName}, ${submission.location}`,
       estimatedPackages: meta.estimatedPackages ?? Math.max(40, submission.targetBeneficiaries || 100),
-      documentationUrl: meta.documentationUrl ?? '/images/qurban-distribusi.png',
+      documentationUrl: meta.documentationUrl ?? null,
     })
   }
 }

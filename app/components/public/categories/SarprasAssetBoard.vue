@@ -19,8 +19,8 @@ const records = computed<PublicSarprasAssetItem[]>(() =>
   props.items.filter((item): item is PublicSarprasAssetItem => item.categoryCode === 'SARPRAS_ASSET'),
 )
 
-function resolvePhoto(item: PublicSarprasAssetItem): string {
-  return item.documentationUrl || item.coverImageUrl || '/images/sarpras-lab-komputer.png'
+function resolvePhoto(item: PublicSarprasAssetItem): string | null {
+  return item.documentationUrl || item.coverImageUrl || item.publicAttachments?.[0]?.publicUrl || null
 }
 </script>
 
@@ -60,15 +60,20 @@ function resolvePhoto(item: PublicSarprasAssetItem): string {
       <article
         v-for="item in records"
         :key="item.id"
-        class="flex flex-col overflow-hidden rounded-xl border border-border bg-surface"
+        class="flex flex-col overflow-hidden rounded-xl border border-border border-t-2 border-t-navy-800 bg-surface"
       >
         <div class="relative aspect-[16/10] w-full overflow-hidden border-b border-border bg-subtle">
           <img
-            :src="resolvePhoto(item)"
+            v-if="resolvePhoto(item)"
+            :src="resolvePhoto(item)!"
             :alt="item.itemName"
             loading="lazy"
             class="h-full w-full object-cover"
           />
+          <div v-else class="flex h-full w-full flex-col items-center justify-center gap-1.5 text-ink-subtle">
+            <Monitor class="h-6 w-6" />
+            <span class="text-[11px]">Belum ada foto dokumentasi</span>
+          </div>
           <div class="absolute right-3 top-3">
             <StatusBadge :status="item.conditionStatus" />
           </div>
@@ -76,13 +81,13 @@ function resolvePhoto(item: PublicSarprasAssetItem): string {
 
         <div class="flex flex-1 flex-col p-5">
           <div class="flex items-center justify-between gap-2 text-xs text-ink-subtle">
-            <span>{{ item.assetCategory }}</span>
-            <span class="font-mono font-medium text-ink tabular-nums">
+            <span class="font-medium text-navy-800">{{ item.assetCategory }}</span>
+            <span class="rounded-md bg-navy-900 px-2 py-0.5 font-mono text-[11px] font-medium text-white tabular-nums">
               {{ formatNumberID(item.unitCount) }} unit
             </span>
           </div>
 
-          <h3 class="mt-2 font-display text-base font-semibold leading-snug text-ink">
+          <h3 class="mt-2 font-display text-base font-semibold leading-snug text-navy-900">
             {{ item.itemName }}
           </h3>
           <p class="mt-1.5 line-clamp-2 text-xs leading-relaxed text-ink-muted">

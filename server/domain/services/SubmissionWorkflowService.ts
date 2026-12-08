@@ -47,6 +47,7 @@ export function canTransition(from: SubmissionStatus, to: SubmissionStatus): boo
 const createSubmissionSchema = z.object({
   categoryCode: z.enum([
     'TEACHER_SUBSIDY',
+    'STUDENT_SCHOLARSHIP',
     'SARPRAS_ASSET',
     'MEAL_SCHEDULE',
     'QURBAN_ANIMAL',
@@ -525,13 +526,6 @@ export class SubmissionWorkflowService {
     const validatedDetail = handler.buildExtensionFromSubmission(existing, overrides?.detail)
 
     const nowIso = new Date().toISOString()
-    const defaultCoverByCategory: Record<CsrCategoryCode, string | null> = {
-      TEACHER_SUBSIDY: null,
-      SARPRAS_ASSET: '/images/sarpras-lab-komputer.png',
-      MEAL_SCHEDULE: '/images/nasi-kotak-jumat.png',
-      QURBAN_ANIMAL: '/images/qurban-distribusi.png',
-      LAZIS_CONTRIBUTION: null,
-    }
 
     const recordId = randomUUID()
     const preparedPublicProofs: Array<{
@@ -553,7 +547,7 @@ export class SubmissionWorkflowService {
       })
       preparedPublicProofs.push({
         id: randomUUID(),
-        originalFilename: proof.originalFilename,
+        originalFilename: savedPublic.originalFilename ?? proof.originalFilename,
         fileKey: savedPublic.fileKey,
         mimeType: savedPublic.mimeType,
         sizeBytes: savedPublic.sizeBytes,
@@ -566,7 +560,7 @@ export class SubmissionWorkflowService {
         ? overrides.coverImageUrl
         : firstPublicImage
           ? buildMediaSlugPath(firstPublicImage.id, nowIso)
-          : defaultCoverByCategory[existing.categoryCode]
+          : null
 
     const { record, submission } = await this.adminPort.convertSubmissionToRecordAtomic({
       submissionId: existing.id,
@@ -699,7 +693,7 @@ export class SubmissionWorkflowService {
       ownerId: submission.id,
       kind: input.kind,
       visibility: saved.visibility,
-      originalFilename: input.originalFilename,
+      originalFilename: saved.originalFilename ?? input.originalFilename,
       fileKey: saved.fileKey,
       mimeType: saved.mimeType,
       sizeBytes: saved.sizeBytes,
@@ -710,6 +704,194 @@ export class SubmissionWorkflowService {
       ...attachment,
       publicUrl: attachment.publicUrl ?? saved.publicUrl,
     }
+  }
+
+  async registerPreuploadedSubmissionAttachment(
+    actor: SessionUser,
+    submissionId: string,
+    uploadToken: string,
+    expectedKind?: AttachmentKind,
+  ): Promise<CsrMediaAttachmentDto> {
+    const submission = await this.getSubmissionForUser(actor, submissionId)
+    const payload = this.storage.verifyUploadToken(uploadToken, actor.id)
+
+    if (payload.ownerType !== 'SUBMISSION') {
+      throw new ValidationError('Token unggahan berkas tidak cocok untuk pengajuan.')
+    }
+    if (expectedKind && payload.kind !== expectedKind) {
+      throw new ValidationError(`Jenis berkas pada token (${payload.kind}) tidak sesuai (${expectedKind}).`)
+    }
+    if (payload.kind === 'FUND_RELEASE_PROOF' && actor.role !== 'ADMIN') {
+      throw new ForbiddenError('Hanya Admin CSR yang dapat melampirkan bukti pencairan dana.')
+    }
+
+    const verified = this.storage.verifyUploadedObject
+      ? await this.storage.verifyUploadedObject(payload.visibility, payload.fileKey)
+      : { sizeBytes: 1 }
+
+    const attachment = await this.applicantPort.addAttachment({
+      id: randomUUID(),
+      ownerType: 'SUBMISSION',
+      ownerId: submission.id,
+      kind: payload.kind,
+      visibility: 'PRIVATE',
+      originalFilename: payload.originalFilename,
+      fileKey: payload.fileKey,
+      mimeType: payload.mimeType,
+      sizeBytes: verified.sizeBytes,
+      uploadedBy: actor.id,
+    })
+
+    return attachment
+  }
+
+  async releaseFundsWithProofTokens(
+    adminUser: SessionUser,
+    submissionId: string,
+    uploadTokens: string[],
+    note?: string | null,
+  ): Promise<CsrSubmissionDto> {
+    if (adminUser.role !== 'ADMIN') {
+      throw new ForbiddenError('Hanya Admin Tim CSR yang dapat mencairkan dana pengajuan.')
+    }
+    const existing = await this.adminPort.getSubmissionById(submissionId)
+    if (!existing) {
+      throw new NotFoundError('Pengajuan CSR tidak ditemukan.')
+    }
+    if (existing.status !== 'APPROVED') {
+      throw new InvalidTransitionError(existing.status, 'FUNDS_RELEASED')
+    }
+    if (!uploadTokens || uploadTokens.length === 0) {
+      throw new ValidationError(
+        'Admin wajib mengunggah minimal 1 foto/berkas bukti pencairan dana sebelum mengubah status ke Dana Cair.',
+      )
+    }
+
+    for (const token of uploadTokens) {
+      await this.registerPreuploadedSubmissionAttachment(
+        adminUser,
+        submissionId,
+        token,
+        'FUND_RELEASE_PROOF',
+      )
+    }
+
+    return this.transitionStatus(
+      adminUser,
+      submissionId,
+      'FUNDS_RELEASED',
+      note?.trim() ||
+        'Dana telah dicairkan dan foto bukti pencairan telah dikirim ke dashboard pemohon. Silakan unggah bukti penyerahan bantuan.',
+    )
+  }
+
+  async reverifyFundReleaseProofTokens(
+    adminUser: SessionUser,
+    submissionId: string,
+    uploadTokens: string[],
+    note?: string | null,
+  ): Promise<CsrSubmissionDto> {
+    if (adminUser.role !== 'ADMIN') {
+      throw new ForbiddenError(
+        'Hanya Admin Tim CSR yang dapat memverifikasi ulang bukti pencairan dana.',
+      )
+    }
+    const existing = await this.adminPort.getSubmissionById(submissionId)
+    if (!existing) {
+      throw new NotFoundError('Pengajuan CSR tidak ditemukan.')
+    }
+    const allowedStatuses: readonly SubmissionStatus[] = [
+      'FUNDS_RELEASED',
+      'PROOF_SUBMITTED',
+      'DISBURSED',
+    ]
+    if (!allowedStatuses.includes(existing.status)) {
+      throw new ValidationError(
+        'Verifikasi ulang bukti pencairan dana hanya berlaku untuk pengajuan berstatus Dana Cair, Verifikasi Bukti, atau Tersalurkan.',
+      )
+    }
+    if (!uploadTokens || uploadTokens.length === 0) {
+      throw new ValidationError(
+        'Minimal 1 foto/berkas bukti pencairan dana wajib diunggah untuk verifikasi ulang.',
+      )
+    }
+
+    for (const token of uploadTokens) {
+      await this.registerPreuploadedSubmissionAttachment(
+        adminUser,
+        submissionId,
+        token,
+        'FUND_RELEASE_PROOF',
+      )
+    }
+
+    const cleanNote =
+      note?.trim() ||
+      'Verifikasi ulang: Admin telah melampirkan foto bukti pencairan dana ke akun pemohon.'
+
+    const updated = await this.adminPort.transitionSubmissionStatus({
+      submissionId: existing.id,
+      actorUserId: adminUser.id,
+      fromStatus: existing.status,
+      toStatus: existing.status,
+      note: cleanNote,
+      logId: randomUUID(),
+    })
+
+    await this.notifier.notifySubmissionStatusChanged({
+      submissionId: updated.id,
+      submissionCode: updated.submissionCode,
+      submissionTitle: updated.title,
+      recipientEmail: updated.applicantEmail,
+      recipientPhone: updated.applicantPhone,
+      recipientName: updated.applicantName,
+      fromStatus: existing.status,
+      toStatus: existing.status,
+      note: cleanNote,
+      occurredAt: new Date().toISOString(),
+    })
+
+    return updated
+  }
+
+  async submitHandoverProofTokens(
+    applicant: SessionUser,
+    submissionId: string,
+    uploadTokens: string[],
+    note?: string | null,
+  ): Promise<CsrSubmissionDto> {
+    const existing = await this.applicantPort.getSubmissionById(submissionId)
+    if (!existing) {
+      throw new NotFoundError('Pengajuan CSR tidak ditemukan.')
+    }
+    if (existing.applicantUserId !== applicant.id) {
+      throw new ForbiddenError('Hanya pemohon (wakil) pemilik pengajuan yang dapat mengunggah bukti penyerahan.')
+    }
+    if (existing.status !== 'FUNDS_RELEASED') {
+      throw new InvalidTransitionError(existing.status, 'PROOF_SUBMITTED')
+    }
+    if (!uploadTokens || uploadTokens.length === 0) {
+      throw new ValidationError(
+        'Minimal 1 berkas bukti penyerahan bantuan (foto atau berita acara PDF) wajib dilampirkan.',
+      )
+    }
+
+    for (const token of uploadTokens) {
+      await this.registerPreuploadedSubmissionAttachment(
+        applicant,
+        submissionId,
+        token,
+        'HANDOVER_PROOF',
+      )
+    }
+
+    return this.transitionStatus(
+      applicant,
+      submissionId,
+      'PROOF_SUBMITTED',
+      note?.trim() ||
+        'Pemohon telah melampirkan bukti penyerahan bantuan untuk diverifikasi Tim CSR.',
+    )
   }
 
   async getAttachmentAccessUrl(
@@ -778,5 +960,28 @@ export class SubmissionWorkflowService {
 
     const buffer = await this.storage.readFile(attachment.visibility, attachment.fileKey)
     return { attachment, buffer }
+  }
+
+  async readAttachmentStreamBySignedToken(
+    attachmentId: string,
+    token: string,
+    expectedUserId?: string,
+  ): Promise<{ attachment: CsrMediaAttachmentDto; stream: ReadableStream<Uint8Array> }> {
+    const attachment = await this.applicantPort.getAttachmentById(attachmentId)
+    if (!attachment) {
+      throw new NotFoundError('Lampiran berkas tidak ditemukan.')
+    }
+
+    if (attachment.visibility === 'PRIVATE') {
+      const verified = this.storage.verifySignedToken(token, attachmentId, expectedUserId)
+      if (!verified.valid) {
+        throw new ForbiddenError(
+          verified.reason || 'Tautan unduh sementara tidak valid atau telah kedaluwarsa.',
+        )
+      }
+    }
+
+    const stream = await this.storage.readFileStream(attachment.visibility, attachment.fileKey)
+    return { attachment, stream }
   }
 }

@@ -171,15 +171,79 @@ export function toSessionUser(record: StoredUserRecord): SessionUser {
   }
 }
 
+function resolveNeonAuthOrigin(baseUrl: string): string {
+  const configured = process.env.NUXT_PUBLIC_SITE_URL?.trim()
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return configured.replace(/\/+$/, '')
+  }
+  try {
+    return new URL(baseUrl).origin
+  } catch {
+    return 'http://localhost:3000'
+  }
+}
+
+export async function neonAuthSignUp(
+  baseUrl: string,
+  input: { email: string; password: string; name: string },
+): Promise<{ userId: string | null; alreadyExists: boolean; error?: string }> {
+  const endpoint = `${baseUrl.replace(/\/+$/, '')}/sign-up/email`
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: resolveNeonAuthOrigin(baseUrl),
+    },
+    body: JSON.stringify({
+      email: input.email.trim().toLowerCase(),
+      password: input.password,
+      name: input.name.trim(),
+    }),
+  })
+  const data = (await res.json().catch(() => null)) as
+    | { user?: { id?: string }; code?: string; message?: string }
+    | null
+
+  if (res.ok && data?.user?.id) {
+    return { userId: data.user.id, alreadyExists: false }
+  }
+  const msg = String(data?.message || data?.code || '').toLowerCase()
+  if (res.status === 422 || res.status === 409 || msg.includes('exist') || msg.includes('already')) {
+    return { userId: null, alreadyExists: true }
+  }
+  return { userId: null, alreadyExists: false, error: data?.message || `HTTP ${res.status}` }
+}
+
+export async function neonAuthSignIn(
+  baseUrl: string,
+  input: { email: string; password: string },
+): Promise<{ ok: boolean; userId?: string; status: number }> {
+  const endpoint = `${baseUrl.replace(/\/+$/, '')}/sign-in/email`
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: resolveNeonAuthOrigin(baseUrl),
+    },
+    body: JSON.stringify({
+      email: input.email.trim().toLowerCase(),
+      password: input.password,
+    }),
+  })
+  const data = (await res.json().catch(() => null)) as { user?: { id?: string } } | null
+  return { ok: res.ok, userId: data?.user?.id, status: res.status }
+}
+
 /**
  * Single Responsibility Principle (SRP):
- * Handles credential hashing, HMAC-SHA256 signed HTTP-only session cookies,
- * registration, login, demo role switching, and server-side RBAC guards.
+ * Handles Neon Auth (Managed Better Auth) + scrypt credential hashing,
+ * HMAC-SHA256 signed HTTP-only session cookies, registration, login, and server-side RBAC guards.
  */
 export class AuthService {
   constructor(
     private readonly userPort: UserAccountPort,
     private readonly sessionSecret: string,
+    private readonly neonAuthBaseUrl?: string,
   ) {}
 
   createSessionToken(userId: string, role: UserRole, ttlSeconds = SESSION_TTL_SECONDS): string {
@@ -241,8 +305,25 @@ export class AuthService {
       throw new ConflictError('Email tersebut sudah terdaftar. Silakan masuk menggunakan akun Anda.')
     }
 
+    let neonAuthUserId: string | null = null
+    if (this.neonAuthBaseUrl) {
+      const authRes = await neonAuthSignUp(this.neonAuthBaseUrl, {
+        email: data.email,
+        password: data.password,
+        name: data.fullName,
+      })
+      if (authRes.alreadyExists) {
+        throw new ConflictError('Email tersebut sudah terdaftar di layanan autentikasi.')
+      }
+      if (!authRes.userId) {
+        throw new ValidationError(`Pendaftaran Neon Auth gagal: ${authRes.error || 'tidak diketahui'}`)
+      }
+      neonAuthUserId = authRes.userId
+    }
+
     const created = await this.userPort.createUser({
-      id: randomUUID(),
+      id: neonAuthUserId ?? randomUUID(),
+      neonAuthUserId,
       fullName: data.fullName,
       email: data.email,
       phone: data.phone,
@@ -250,7 +331,7 @@ export class AuthService {
       role: 'APPLICANT',
       applicantType: data.applicantType as ApplicantType,
       organizationName: data.organizationName,
-      isVerified: true, // Instant demo verification (production uses email/WA OTP)
+      isVerified: true,
     })
 
     const user = toSessionUser(created)
@@ -265,9 +346,25 @@ export class AuthService {
     }
 
     const existing = await this.userPort.findUserByEmail(parsed.data.email)
-    if (!existing || !verifyPassword(parsed.data.password, existing.passwordHash)) {
+    if (!existing) {
       throw new UnauthorizedError('Email atau password yang Anda masukkan salah.')
     }
+
+    if (this.neonAuthBaseUrl) {
+      const authRes = await neonAuthSignIn(this.neonAuthBaseUrl, {
+        email: parsed.data.email,
+        password: parsed.data.password,
+      })
+      if (!authRes.ok) {
+        throw new UnauthorizedError('Email atau password yang Anda masukkan salah.')
+      }
+      if (authRes.userId && existing.neonAuthUserId !== authRes.userId) {
+        await this.userPort.linkNeonAuthUser(existing.id, authRes.userId)
+      }
+    } else if (!verifyPassword(parsed.data.password, existing.passwordHash)) {
+      throw new UnauthorizedError('Email atau password yang Anda masukkan salah.')
+    }
+
     if (existing.isSuspended) {
       throw new ForbiddenError('Akun Anda sedang ditangguhkan. Hubungi Tim CSR Digitek Perkasa.')
     }

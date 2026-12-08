@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { clearOfflineSubmissionDraft } from '~/composables/useOfflineSubmissionDraft'
+import { clearUserScopedCheckpoints } from '~/composables/usePageCheckpoint'
 import type { ApplicantType, SessionUser, UserRole } from '#shared/types/csr'
 
 export interface LoginPayload {
@@ -110,6 +111,7 @@ export const useAuthStore = defineStore('auth', () => {
       })
       user.value = null
       initialized.value = true
+      clearUserScopedCheckpoints()
       await clearOfflineSubmissionDraft(prevUserId)
     } finally {
       loading.value = false

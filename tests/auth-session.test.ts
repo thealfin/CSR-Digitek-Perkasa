@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { SESSION_COOKIE_NAME, type HttpEventLike } from '../server/domain/services/AuthService'
+import { AuthService, SESSION_COOKIE_NAME, type HttpEventLike } from '../server/domain/services/AuthService'
 import { createContainer, type CsrContainer } from '../server/utils/container'
 
 function createMockHttpEvent(opts?: {
@@ -43,7 +43,6 @@ function createMockHttpEvent(opts?: {
 
 describe('Auth Session Cookie Persistence (Admin CSR & Pemohon)', () => {
   let tmpDir: string
-  let dbPath: string
   let sharedSecret: string
   let adminPassword: string
   let applicantPassword: string
@@ -51,13 +50,12 @@ describe('Auth Session Cookie Persistence (Admin CSR & Pemohon)', () => {
 
   beforeEach(async () => {
     tmpDir = mkdtempSync(join(tmpdir(), 'csr-auth-session-test-'))
-    dbPath = join(tmpDir, 'session-test.sqlite')
     sharedSecret = randomBytes(32).toString('hex')
     adminPassword = randomBytes(16).toString('hex')
     applicantPassword = randomBytes(16).toString('hex')
 
     container = await createContainer({
-      dbPath,
+      memory: true,
       storageDir: tmpDir,
       sessionSecret: sharedSecret,
       signedUrlSecret: randomBytes(32).toString('hex'),
@@ -70,13 +68,9 @@ describe('Auth Session Cookie Persistence (Admin CSR & Pemohon)', () => {
     })
   })
 
-  afterEach(() => {
-    container.close()
-    try {
-      rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
-    } catch {
-      // On Windows, libsql may hold the WAL handle briefly after close()
-    }
+  afterEach(async () => {
+    await container.close()
+    rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   })
 
   it('sets persistent 7-day HttpOnly cookie without Secure on HTTP localhost and preserves ADMIN session across reload/restarts', async () => {
@@ -101,19 +95,11 @@ describe('Auth Session Cookie Persistence (Admin CSR & Pemohon)', () => {
     // Extract raw cookie pair as browser would send back on refresh
     const cookiePair = setCookie.split(';')[0]!
 
-    // Simulate a fresh server instance / Nitro HMR reload with same NUXT_SESSION_SECRET
-    container.close()
-    container = await createContainer({
-      dbPath,
-      storageDir: tmpDir,
-      sessionSecret: sharedSecret,
-      signedUrlSecret: randomBytes(32).toString('hex'),
-      seed: false,
-      silentNotifier: true,
-    })
+    // Simulate a fresh server instance / Nitro HMR reload with same NUXT_SESSION_SECRET against the same DB
+    const freshAuthService = new AuthService(container.repository, sharedSecret)
 
     const { event: refreshEvent } = createMockHttpEvent({ cookieHeader: cookiePair })
-    const restoredAdmin = await container.authService.requireAdmin(refreshEvent)
+    const restoredAdmin = await freshAuthService.requireAdmin(refreshEvent)
     expect(restoredAdmin.id).toBe(user.id)
     expect(restoredAdmin.role).toBe('ADMIN')
   })

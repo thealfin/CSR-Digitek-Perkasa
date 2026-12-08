@@ -40,7 +40,7 @@ export default defineEventHandler(async (event) => {
     }
 
     if (attachment.visibility === 'PUBLIC') {
-      const buffer = await storage.readFile('PUBLIC', attachment.fileKey)
+      const stream = await storage.readFileStream('PUBLIC', attachment.fileKey)
       setResponseHeader(event, 'Content-Type', attachment.mimeType)
       setResponseHeader(
         event,
@@ -49,7 +49,7 @@ export default defineEventHandler(async (event) => {
       )
       setResponseHeader(event, 'Cache-Control', 'public, max-age=3600')
       setResponseHeader(event, 'X-Content-Type-Options', 'nosniff')
-      return buffer
+      return sendStream(event, stream)
     }
 
     // PRIVATE media: strictly enforce session + 15-minute signed token (UU PDP)
@@ -70,7 +70,7 @@ export default defineEventHandler(async (event) => {
       )
     }
 
-    const { buffer } = await submissionWorkflowService.readAttachmentBySignedToken(
+    const { stream } = await submissionWorkflowService.readAttachmentStreamBySignedToken(
       id,
       signedToken,
       user.id,
@@ -85,7 +85,7 @@ export default defineEventHandler(async (event) => {
     setResponseHeader(event, 'Cache-Control', 'private, no-store, max-age=0')
     setResponseHeader(event, 'X-Content-Type-Options', 'nosniff')
 
-    return buffer
+    return sendStream(event, stream)
   } catch (err) {
     try {
       toHttpError(err)

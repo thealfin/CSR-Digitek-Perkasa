@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Landmark } from 'lucide-vue-next'
+import { ExternalLink, Landmark } from 'lucide-vue-next'
 import type { PublicCsrItem, PublicLazisContributionItem } from '#shared/types/csr'
 import { formatDateID, formatRupiah } from '#shared/utils/formatters'
 import StatusBadge from '~/components/common/StatusBadge.vue'
@@ -24,6 +24,10 @@ const records = computed<PublicLazisContributionItem[]>(() =>
 const visibleTotalIdr = computed(() =>
   records.value.reduce((sum, item) => sum + (item.amountIdr || 0), 0),
 )
+
+function resolveDocUrl(item: PublicLazisContributionItem): string | null {
+  return item.coverImageUrl || item.publicAttachments?.[0]?.publicUrl || null
+}
 </script>
 
 <template>
@@ -57,8 +61,8 @@ const visibleTotalIdr = computed(() =>
     <template v-else>
       <div class="flex flex-wrap items-baseline justify-between gap-2 text-xs text-ink-muted">
         <span>Nomor tanda terima disamarkan sebagian untuk menjaga kerahasiaan arsip audit.</span>
-        <span class="tabular-nums">
-          Total yang ditampilkan: <strong class="font-semibold text-ink">{{ formatRupiah(visibleTotalIdr) }}</strong>
+        <span class="rounded-md border border-navy-800/15 bg-navy-900/[0.04] px-2.5 py-1 tabular-nums text-navy-900">
+          Total yang ditampilkan: <strong class="font-semibold text-navy-900">{{ formatRupiah(visibleTotalIdr) }}</strong>
         </span>
       </div>
 
@@ -66,8 +70,8 @@ const visibleTotalIdr = computed(() =>
       <div class="hidden overflow-hidden rounded-xl border border-border bg-surface md:block">
         <div class="overflow-x-auto">
           <table class="min-w-full divide-y divide-border text-left">
-            <thead class="bg-canvas">
-              <tr class="text-xs font-medium text-ink-subtle">
+            <thead class="bg-navy-900">
+              <tr class="text-xs font-medium text-slate-100">
                 <th scope="col" class="px-5 py-3">Lembaga LAZIS</th>
                 <th scope="col" class="px-5 py-3">Program</th>
                 <th scope="col" class="px-5 py-3">Tanggal</th>
@@ -83,8 +87,27 @@ const visibleTotalIdr = computed(() =>
                 class="hover:bg-canvas/70"
               >
                 <td class="px-5 py-3.5 align-top">
-                  <p class="font-medium text-ink">{{ item.lazisName }}</p>
-                  <p class="mt-0.5 line-clamp-1 text-xs text-ink-subtle">{{ item.title }}</p>
+                  <div class="flex items-start gap-3">
+                    <a
+                      v-if="resolveDocUrl(item)"
+                      :href="resolveDocUrl(item)!"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border bg-subtle"
+                      title="Lihat dokumentasi"
+                    >
+                      <img
+                        :src="resolveDocUrl(item)!"
+                        :alt="item.title"
+                        loading="lazy"
+                        class="h-full w-full object-cover"
+                      >
+                    </a>
+                    <div class="min-w-0">
+                      <p class="font-medium text-ink">{{ item.lazisName }}</p>
+                      <p class="mt-0.5 line-clamp-1 text-xs text-ink-subtle">{{ item.title }}</p>
+                    </div>
+                  </div>
                 </td>
                 <td class="px-5 py-3.5 align-top">
                   <p class="text-ink">{{ item.programType }}</p>
@@ -135,7 +158,19 @@ const visibleTotalIdr = computed(() =>
           </p>
           <div class="flex items-center justify-between border-t border-border pt-2.5 text-xs text-ink-subtle">
             <span class="tabular-nums">{{ formatDateID(item.disbursedAt) }}</span>
-            <code class="font-mono text-ink-muted">{{ item.redactedReceiptRef }}</code>
+            <div class="flex items-center gap-3">
+              <code class="font-mono text-ink-muted">{{ item.redactedReceiptRef }}</code>
+              <a
+                v-if="resolveDocUrl(item)"
+                :href="resolveDocUrl(item)!"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 font-medium text-brand-hover hover:underline"
+              >
+                <span>Foto</span>
+                <ExternalLink class="h-3 w-3" />
+              </a>
+            </div>
           </div>
         </article>
       </div>

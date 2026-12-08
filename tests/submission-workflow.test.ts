@@ -33,7 +33,7 @@ describe('Submission Workflow State Machine, Handover Proof Gate, Audit Logs & S
     tmpStorageDir = mkdtempSync(join(tmpdir(), 'csr-workflow-test-'))
     const testApplicantPassword = randomBytes(16).toString('hex')
     container = await createContainer({
-      dbPath: ':memory:',
+      memory: true,
       storageDir: tmpStorageDir,
       seed: true,
       seedCredentials: {
@@ -46,15 +46,19 @@ describe('Submission Workflow State Machine, Handover Proof Gate, Audit Logs & S
     admin = (await container.authService.demoSwitchRole('ADMIN')).user!
     applicant = (await container.authService.demoSwitchRole('APPLICANT')).user!
     otherApplicant = (
-      await container.authService.login({
-        email: 'dkm@masjidalfalah.or.id',
+      await container.authService.register({
+        fullName: 'H. Ridwan Lampung',
+        email: 'dkm@masjidalfalah-lampung.or.id',
+        phone: '081234567899',
         password: testApplicantPassword,
+        applicantType: 'PENGURUS_MASJID',
+        organizationName: 'DKM Masjid Al-Falah Bandar Lampung',
       })
     ).user
   })
 
-  afterEach(() => {
-    container.close()
+  afterEach(async () => {
+    await container.close()
     rmSync(tmpStorageDir, { recursive: true, force: true })
   })
 
@@ -427,29 +431,54 @@ describe('Submission Workflow State Machine, Handover Proof Gate, Audit Logs & S
   it('supports Admin re-verification of fund-release proof on FUNDS_RELEASED, PROOF_SUBMITTED, and DISBURSED records', async () => {
     const { submissionWorkflowService } = container
 
-    // Seeded historical DISBURSED record without FUND_RELEASE_PROOF (sub-005-disbursed)
-    const disbursedBefore = await submissionWorkflowService.getSubmissionForUser(admin, 'sub-005-disbursed')
+    // Create and complete a submission through DISBURSED so we can verify re-verification on DISBURSED records
+    const completedSub = await submissionWorkflowService.createSubmission(applicant, {
+      categoryCode: 'SARPRAS_ASSET',
+      organizationName: 'Pesantren Al-Hikmah Lampung',
+      title: 'Pengajuan Lab Multimedia Metro',
+      background: 'Pengadaan peralatan multimedia untuk kegiatan belajar mengajar santri di Kota Metro.',
+      location: 'Metro Pusat, Kota Metro',
+      region: 'Kota Metro',
+      requestedAmountIdr: 15000000,
+      requestedQuantity: 2,
+      targetBeneficiaries: 80,
+      submitImmediately: true,
+    })
+    await submissionWorkflowService.transitionStatus(admin, completedSub.id, 'UNDER_REVIEW', 'Review')
+    await submissionWorkflowService.transitionStatus(admin, completedSub.id, 'APPROVED', 'Setuju')
+    await submissionWorkflowService.releaseFundsWithProof(
+      admin,
+      completedSub.id,
+      [{ buffer: SAMPLE_PNG_BUFFER, originalFilename: 'slip-awal.png', mimeType: 'image/png' }],
+      'Dana dicairkan tahap awal.',
+    )
+    await submissionWorkflowService.submitHandoverProof(applicant, completedSub.id, [
+      { buffer: SAMPLE_PNG_BUFFER, originalFilename: 'serah-terima.png', mimeType: 'image/png' },
+    ])
+    await submissionWorkflowService.convertApprovedToPublicRecord(completedSub.id, admin)
+
+    const disbursedBefore = await submissionWorkflowService.getSubmissionForUser(admin, completedSub.id)
     expect(disbursedBefore.status).toBe('DISBURSED')
-    expect(disbursedBefore.attachments.filter((a) => a.kind === 'FUND_RELEASE_PROOF')).toHaveLength(0)
+    expect(disbursedBefore.attachments.filter((a) => a.kind === 'FUND_RELEASE_PROOF')).toHaveLength(1)
 
     // Non-admin and empty files rejected
     await expect(
-      submissionWorkflowService.reverifyFundReleaseProof(applicant, 'sub-005-disbursed', [
+      submissionWorkflowService.reverifyFundReleaseProof(applicant, completedSub.id, [
         { buffer: SAMPLE_PNG_BUFFER, originalFilename: 'slip.png', mimeType: 'image/png' },
       ]),
     ).rejects.toThrow(ForbiddenError)
     await expect(
-      submissionWorkflowService.reverifyFundReleaseProof(admin, 'sub-005-disbursed', []),
+      submissionWorkflowService.reverifyFundReleaseProof(admin, completedSub.id, []),
     ).rejects.toThrow(ValidationError)
 
     // Admin re-verifies fund release proof on DISBURSED record
     const disbursedAfter = await submissionWorkflowService.reverifyFundReleaseProof(
       admin,
-      'sub-005-disbursed',
+      completedSub.id,
       [
         {
           buffer: SAMPLE_PNG_BUFFER,
-          originalFilename: 'Verifikasi-Ulang-Bukti-Cair-005.png',
+          originalFilename: 'Verifikasi-Ulang-Bukti-Cair-Lampung.png',
           mimeType: 'image/png',
         },
       ],
@@ -457,8 +486,8 @@ describe('Submission Workflow State Machine, Handover Proof Gate, Audit Logs & S
     )
     expect(disbursedAfter.status).toBe('DISBURSED')
     const proofs = disbursedAfter.attachments.filter((a) => a.kind === 'FUND_RELEASE_PROOF')
-    expect(proofs).toHaveLength(1)
-    expect(proofs[0]?.visibility).toBe('PRIVATE')
+    expect(proofs).toHaveLength(2)
+    expect(proofs.every((p) => p.visibility === 'PRIVATE')).toBe(true)
     expect(disbursedAfter.logs[disbursedAfter.logs.length - 1]?.fromStatus).toBe('DISBURSED')
     expect(disbursedAfter.logs[disbursedAfter.logs.length - 1]?.toStatus).toBe('DISBURSED')
 

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   AlertTriangle,
-  ArrowLeft,
   Banknote,
   CheckCircle2,
   ExternalLink,
@@ -19,8 +18,13 @@ import {
   XCircle,
 } from 'lucide-vue-next'
 import AdminSidebar, { type AdminTabKey } from '~/components/admin/AdminSidebar.vue'
+import BrandArrowIcon from '~/components/common/BrandArrowIcon.vue'
 import FileDropzone from '~/components/common/FileDropzone.vue'
 import StatusBadge from '~/components/common/StatusBadge.vue'
+import {
+  isBrowserReloadNavigation,
+  useScrollCheckpoint,
+} from '~/composables/usePageCheckpoint'
 import {
   APPLICANT_TYPE_LABELS,
   CSR_CATEGORIES,
@@ -49,6 +53,13 @@ const submissionId = computed(() => String(route.params.id || ''))
 const submission = ref<CsrSubmissionDto | null>(null)
 const loadingDetail = ref(false)
 const loadError = ref<string | null>(null)
+const { restoreScrollCheckpoint } = useScrollCheckpoint(() => route.path)
+
+onMounted(() => {
+  if (isBrowserReloadNavigation()) {
+    restoreScrollCheckpoint()
+  }
+})
 
 // Auditor workflow state
 const auditorNote = ref('')
@@ -372,18 +383,18 @@ async function handleConvert() {
 
 <template>
   <div class="flex min-h-screen flex-col overflow-x-clip bg-canvas text-ink">
-    <!-- Quiet Admin Top Bar -->
-    <header class="sticky top-0 z-30 w-full border-b border-border bg-surface">
+    <!-- Navy Brand Admin Top Bar -->
+    <header class="sticky top-0 z-30 w-full border-b border-white/10 bg-navy-900 text-white">
       <div class="flex h-14 w-full items-center justify-between gap-4 px-4 sm:px-6">
         <div class="flex min-w-0 items-center gap-2.5">
           <img
-            src="/images/digitek-logo.svg"
+            src="/images/digitek-putih.webp"
             alt="Logo PT. Digital Teknologi Perkasa"
-            class="h-6 w-6 shrink-0"
+            class="h-6 w-auto shrink-0 object-contain"
           >
           <NuxtLink
             to="/admin"
-            class="truncate font-display text-sm font-semibold text-ink hover:text-brand-hover"
+            class="truncate font-display text-sm font-semibold text-white hover:text-cyan"
           >
             Admin CSR Digitek
           </NuxtLink>
@@ -392,19 +403,19 @@ async function handleConvert() {
         <div class="flex shrink-0 items-center gap-4">
           <NuxtLink
             to="/"
-            class="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink"
+            class="inline-flex items-center gap-1 text-xs font-medium text-slate-300 transition-colors hover:text-cyan"
           >
             <span>Halaman publik</span>
             <ExternalLink class="h-3.5 w-3.5" />
           </NuxtLink>
 
           <template v-if="authStore.isAuthenticated">
-            <span class="hidden max-w-[180px] truncate border-l border-border pl-4 text-xs text-ink-muted md:inline">
+            <span class="hidden max-w-[180px] truncate border-l border-white/15 pl-4 text-xs text-slate-300 md:inline">
               {{ authStore.user?.fullName }}
             </span>
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-muted hover:border-red-200 hover:bg-danger-soft hover:text-danger"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-navy-950/60 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-red-400/50 hover:bg-red-500/15 hover:text-red-200"
               title="Keluar"
               @click="handleLogout"
             >
@@ -461,9 +472,9 @@ async function handleConvert() {
           <div class="flex flex-wrap items-center justify-between gap-3">
             <NuxtLink
               to="/admin?tab=queue"
-              class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-navy-800/25 bg-surface px-3 py-1.5 text-xs font-medium text-navy-900 transition-colors hover:bg-navy-900/[0.04]"
             >
-              <ArrowLeft class="h-3.5 w-3.5" />
+              <BrandArrowIcon direction="left" variant="navy" class="h-3.5 w-3.5" />
               <span>Kembali ke antrean</span>
             </NuxtLink>
 
@@ -534,9 +545,9 @@ async function handleConvert() {
             </p>
             <NuxtLink
               to="/admin?tab=queue"
-              class="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-xs font-medium text-white hover:bg-brand-hover"
+              class="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-navy-800 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-navy-900"
             >
-              <ArrowLeft class="h-3.5 w-3.5" />
+              <BrandArrowIcon direction="left" variant="white" class="h-3.5 w-3.5" />
               <span>Kembali ke antrean pengajuan</span>
             </NuxtLink>
           </section>
@@ -795,7 +806,7 @@ async function handleConvert() {
                       </p>
                     </div>
                     <NuxtLink
-                      to="/#program-csr"
+                      to="/program-csr"
                       class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle"
                     >
                       <span>Lihat laporan publik</span>

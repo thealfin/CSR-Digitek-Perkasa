@@ -24,6 +24,7 @@ import type { PublicCsrCatalogService } from './PublicCsrCatalogService'
 const createRecordBaseSchema = z.object({
   categoryCode: z.enum([
     'TEACHER_SUBSIDY',
+    'STUDENT_SCHOLARSHIP',
     'SARPRAS_ASSET',
     'MEAL_SCHEDULE',
     'QURBAN_ANIMAL',
@@ -229,13 +230,41 @@ export class CsrDistributionAdminService {
     if (!existing) {
       throw new NotFoundError('Data penyaluran CSR tidak ditemukan.')
     }
+    const attachments = await this.adminPort.listAttachmentsByOwner('RECORD', id)
     await this.adminPort.deleteRecord(id)
+    // Clean up orphaned objects from Cloudflare R2 / storage
+    if (attachments.length > 0) {
+      await Promise.allSettled(
+        attachments.map((att) => this.storage.deleteFile(att.visibility, att.fileKey)),
+      )
+    }
+  }
+
+  private async cleanupPreviousRecordCoverPhotos(
+    recordId: string,
+    keepAttachmentId: string,
+  ): Promise<void> {
+    const existing = await this.adminPort.listAttachmentsByOwner('RECORD', recordId)
+    const stale = existing.filter(
+      (att) =>
+        att.id !== keepAttachmentId &&
+        att.kind === 'PUBLIC_DOC' &&
+        att.mimeType.startsWith('image/'),
+    )
+    if (stale.length === 0) return
+    await Promise.allSettled(
+      stale.map(async (att) => {
+        await this.adminPort.deleteAttachment(att.id)
+        await this.storage.deleteFile(att.visibility, att.fileKey)
+      }),
+    )
   }
 
   async uploadPublicRecordPhoto(
     adminUser: SessionUser,
     recordId: string,
     file: { buffer: Buffer; originalFilename: string; mimeType: string },
+    replaceExistingPhoto = false,
   ): Promise<CsrMediaAttachmentDto> {
     this.assertAdmin(adminUser)
     const existing = await this.adminPort.getRecordById(recordId)
@@ -257,17 +286,62 @@ export class CsrDistributionAdminService {
       ownerId: recordId,
       kind: 'PUBLIC_DOC',
       visibility: 'PUBLIC',
-      originalFilename: file.originalFilename,
+      originalFilename: saved.originalFilename ?? file.originalFilename,
       fileKey: saved.fileKey,
       mimeType: saved.mimeType,
       sizeBytes: saved.sizeBytes,
       uploadedBy: adminUser.id,
     })
 
+    if (replaceExistingPhoto) {
+      await this.cleanupPreviousRecordCoverPhotos(recordId, attachment.id)
+    }
+
     return {
       ...attachment,
       publicUrl: attachment.publicUrl ?? saved.publicUrl,
     }
+  }
+
+  async registerPreuploadedRecordPhoto(
+    adminUser: SessionUser,
+    recordId: string,
+    uploadToken: string,
+    replaceExistingPhoto = false,
+  ): Promise<CsrMediaAttachmentDto> {
+    this.assertAdmin(adminUser)
+    const existing = await this.adminPort.getRecordById(recordId)
+    if (!existing) {
+      throw new NotFoundError('Data penyaluran CSR tidak ditemukan.')
+    }
+
+    const payload = this.storage.verifyUploadToken(uploadToken, adminUser.id)
+    if (payload.ownerType !== 'RECORD' || payload.visibility !== 'PUBLIC') {
+      throw new ValidationError('Token unggahan foto program tidak sesuai dengan tujuan publik.')
+    }
+
+    const verified = this.storage.verifyUploadedObject
+      ? await this.storage.verifyUploadedObject(payload.visibility, payload.fileKey)
+      : { sizeBytes: 1 }
+
+    const attachment = await this.adminPort.addAttachment({
+      id: randomUUID(),
+      ownerType: 'RECORD',
+      ownerId: recordId,
+      kind: 'PUBLIC_DOC',
+      visibility: 'PUBLIC',
+      originalFilename: payload.originalFilename,
+      fileKey: payload.fileKey,
+      mimeType: payload.mimeType,
+      sizeBytes: verified.sizeBytes,
+      uploadedBy: adminUser.id,
+    })
+
+    if (replaceExistingPhoto) {
+      await this.cleanupPreviousRecordCoverPhotos(recordId, attachment.id)
+    }
+
+    return attachment
   }
 
   async listApplicants(adminUser: SessionUser): Promise<AdminApplicantDto[]> {

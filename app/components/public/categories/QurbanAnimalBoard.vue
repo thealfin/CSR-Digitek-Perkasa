@@ -24,8 +24,8 @@ const animalTypeLabel: Record<QurbanAnimalType, string> = {
   DOMBA: 'Domba',
 }
 
-function resolvePhoto(item: PublicQurbanAnimalItem): string {
-  return item.documentationUrl || item.coverImageUrl || '/images/qurban-distribusi.png'
+function resolvePhoto(item: PublicQurbanAnimalItem): string | null {
+  return item.documentationUrl || item.coverImageUrl || item.publicAttachments?.[0]?.publicUrl || null
 }
 </script>
 
@@ -65,24 +65,29 @@ function resolvePhoto(item: PublicQurbanAnimalItem): string {
       <article
         v-for="item in records"
         :key="item.id"
-        class="flex flex-col overflow-hidden rounded-xl border border-border bg-surface"
+        class="flex flex-col overflow-hidden rounded-xl border border-border border-t-2 border-t-navy-800 bg-surface"
       >
         <div class="relative aspect-[16/9] w-full overflow-hidden border-b border-border bg-subtle">
           <img
-            :src="resolvePhoto(item)"
+            v-if="resolvePhoto(item)"
+            :src="resolvePhoto(item)!"
             :alt="item.title"
             loading="lazy"
             class="h-full w-full object-cover"
           />
+          <div v-else class="flex h-full w-full flex-col items-center justify-center gap-1.5 text-ink-subtle">
+            <HeartHandshake class="h-6 w-6" />
+            <span class="text-[11px]">Belum ada foto dokumentasi</span>
+          </div>
           <span
-            class="absolute left-3 top-3 rounded-md border border-border bg-surface/95 px-2.5 py-0.5 text-xs font-medium text-ink tabular-nums"
+            class="absolute left-3 top-3 rounded-md border border-navy-800 bg-navy-900/90 px-2.5 py-0.5 text-xs font-medium text-white tabular-nums"
           >
             {{ item.year }} &middot; {{ item.hijriYear }}
           </span>
         </div>
 
         <div class="flex flex-1 flex-col p-5">
-          <h3 class="font-display text-base font-semibold leading-snug text-ink">
+          <h3 class="font-display text-base font-semibold leading-snug text-navy-900">
             {{ item.title }}
           </h3>
           <p class="mt-1.5 line-clamp-2 text-xs leading-relaxed text-ink-muted">
@@ -92,13 +97,13 @@ function resolvePhoto(item: PublicQurbanAnimalItem): string {
           <dl class="mt-4 grid grid-cols-2 gap-4 border-y border-border py-3.5 tabular-nums">
             <div>
               <dt class="text-xs text-ink-subtle">Jumlah hewan</dt>
-              <dd class="mt-0.5 font-display text-base font-semibold text-ink">
+              <dd class="mt-0.5 font-display text-base font-semibold text-navy-900">
                 {{ formatNumberID(item.animalCount) }} ekor {{ animalTypeLabel[item.animalType].toLowerCase() }}
               </dd>
             </div>
             <div>
               <dt class="text-xs text-ink-subtle">Estimasi paket</dt>
-              <dd class="mt-0.5 font-display text-base font-semibold text-ink">
+              <dd class="mt-0.5 font-display text-base font-semibold text-navy-900">
                 {{ formatNumberID(item.estimatedPackages) }} KK
               </dd>
             </div>

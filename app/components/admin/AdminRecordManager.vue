@@ -11,6 +11,7 @@ import {
   type QurbanAnimalDetail,
   type RecordPublishStatus,
   type SarprasAssetDetail,
+  type StudentScholarshipDetail,
   type TeacherSubsidyDetail,
 } from '#shared/types/csr'
 import {
@@ -24,6 +25,8 @@ import {
 const props = defineProps<{
   records: CsrFullRecord[]
   activeCategory: CsrCategoryCode
+  initialStatus?: RecordPublishStatus | ''
+  initialQuery?: string
   loading?: boolean
   mutating?: boolean
 }>()
@@ -37,9 +40,23 @@ const emit = defineEmits<{
   deleteRecord: [id: string]
 }>()
 
-const statusFilter = ref<RecordPublishStatus | ''>('')
-const searchQuery = ref('')
+const statusFilter = ref<RecordPublishStatus | ''>(props.initialStatus ?? '')
+const searchQuery = ref(props.initialQuery ?? '')
 const confirmingDeleteId = ref<string | null>(null)
+const syncingExternalFilters = ref(false)
+
+watch(
+  () => [props.initialStatus, props.initialQuery] as const,
+  ([nextStatus, nextQuery]) => {
+    const normalizedStatus = nextStatus ?? ''
+    const normalizedQuery = nextQuery ?? ''
+    if (statusFilter.value === normalizedStatus && searchQuery.value === normalizedQuery) return
+    syncingExternalFilters.value = true
+    statusFilter.value = normalizedStatus
+    searchQuery.value = normalizedQuery
+    syncingExternalFilters.value = false
+  },
+)
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -57,8 +74,12 @@ function selectCategory(cat: CsrCategoryCode) {
   emitFilters(cat)
 }
 
-watch(statusFilter, () => emitFilters())
+watch(statusFilter, () => {
+  if (syncingExternalFilters.value) return
+  emitFilters()
+})
 watch(searchQuery, () => {
+  if (syncingExternalFilters.value) return
   if (searchTimer) clearTimeout(searchTimer)
   searchTimer = setTimeout(() => emitFilters(), 250)
 })
@@ -78,6 +99,17 @@ function getCategoryHighlight(record: CsrFullRecord): { primary: string; seconda
       return {
         primary: `${maskPersonalName(d.honorific, d.teacherFullName)} (${d.institutionName})`,
         secondary: `${d.teachingField} · ${d.subsidyPeriod}`,
+      }
+    }
+    case 'STUDENT_SCHOLARSHIP': {
+      const d = record.detail as StudentScholarshipDetail
+      const fundingText =
+        d.fundingType === 'PER_SEMESTER'
+          ? `${formatRupiah(d.amountIdr)}/smt × ${d.semesterCount} smt`
+          : `${formatRupiah(d.amountIdr)} (Sekaligus)`
+      return {
+        primary: `[${d.educationLevel}] ${maskPersonalName(d.honorific, d.studentFullName)} — ${d.universityName}`,
+        secondary: `${d.studyProgram} · ${fundingText}`,
       }
     }
     case 'SARPRAS_ASSET': {
@@ -128,7 +160,7 @@ function confirmDelete(id: string) {
     <div class="border-b border-border px-5 pt-5">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 class="font-display text-lg font-semibold text-ink">
+          <h2 class="font-display text-lg font-semibold text-navy-900">
             Data penyaluran CSR
           </h2>
           <p class="mt-0.5 text-xs text-ink-muted">
@@ -138,7 +170,7 @@ function confirmDelete(id: string) {
 
         <button
           type="button"
-          class="inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-brand px-3.5 py-2 text-xs font-medium text-white hover:bg-brand-hover sm:self-auto"
+          class="inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-navy-800 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-navy-900 sm:self-auto"
           @click="emit('createNew', activeCategory)"
         >
           <Plus class="h-4 w-4" />
@@ -152,11 +184,11 @@ function confirmDelete(id: string) {
           v-for="code in CSR_CATEGORY_CODES"
           :key="code"
           type="button"
-          class="shrink-0 border-b-2 px-3 py-2.5 text-xs font-medium whitespace-nowrap"
+          class="shrink-0 rounded-t-md border-b-2 px-3 py-2.5 text-xs whitespace-nowrap transition-colors"
           :class="
             activeCategory === code
-              ? 'border-brand text-ink'
-              : 'border-transparent text-ink-muted hover:text-ink'
+              ? 'border-navy-900 bg-navy-900/[0.05] font-semibold text-navy-900'
+              : 'border-transparent font-medium text-ink-muted hover:text-navy-800'
           "
           @click="selectCategory(code)"
         >
@@ -288,7 +320,7 @@ function confirmDelete(id: string) {
     <div v-if="!loading && records.length > 0" class="hidden overflow-x-auto md:block">
       <table class="w-full border-collapse text-left text-sm">
         <thead>
-          <tr class="border-b border-border bg-canvas text-xs font-medium text-ink-subtle">
+          <tr class="border-b border-navy-800 bg-navy-900 text-xs font-medium text-slate-100">
             <th class="px-5 py-3">Program</th>
             <th class="px-5 py-3">Detail kategori</th>
             <th class="px-5 py-3 text-right">Penerima</th>

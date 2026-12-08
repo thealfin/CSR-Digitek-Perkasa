@@ -190,7 +190,7 @@ describe('File Storage Security: MIME Whitelist, 5 MB Limit & HMAC-SHA256 Signed
     it('enforces PRIVATE visibility on PROPOSAL/IDENTITY_DOC and blocks unauthorized access', async () => {
       const testApplicantPassword = randomBytes(16).toString('hex')
       const container = await createContainer({
-        dbPath: ':memory:',
+        memory: true,
         storageDir: tmpDir,
         seed: true,
         seedCredentials: {
@@ -204,9 +204,13 @@ describe('File Storage Security: MIME Whitelist, 5 MB Limit & HMAC-SHA256 Signed
         const admin = (await container.authService.demoSwitchRole('ADMIN')).user!
         const owner = (await container.authService.demoSwitchRole('APPLICANT')).user!
         const otherApplicant = (
-          await container.authService.login({
-            email: 'dkm@masjidalfalah.or.id',
+          await container.authService.register({
+            fullName: 'H. Ridwan Lampung',
+            email: 'dkm@masjidalfalah-lampung.or.id',
+            phone: '081234567899',
             password: testApplicantPassword,
+            applicantType: 'PENGURUS_MASJID',
+            organizationName: 'DKM Masjid Al-Falah Bandar Lampung',
           })
         ).user
 
@@ -274,7 +278,7 @@ describe('File Storage Security: MIME Whitelist, 5 MB Limit & HMAC-SHA256 Signed
         )
         expect(adminRead.buffer.equals(pdfBytes)).toBe(true)
       } finally {
-        container.close()
+        await container.close()
       }
     })
   })

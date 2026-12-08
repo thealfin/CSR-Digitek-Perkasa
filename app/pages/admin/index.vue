@@ -16,6 +16,7 @@ import AdminSidebar, { type AdminTabKey } from '~/components/admin/AdminSidebar.
 import StatusBadge from '~/components/common/StatusBadge.vue'
 import {
   CSR_CATEGORIES,
+  CSR_CATEGORY_CODES,
   type CsrCategoryCode,
   type CsrFullRecord,
   type CsrSubmissionDto,
@@ -23,6 +24,12 @@ import {
   type SubmissionStatus,
 } from '#shared/types/csr'
 import { formatDateID, formatNumberID, formatRupiah } from '#shared/utils/formatters'
+import {
+  isBrowserReloadNavigation,
+  loadPageCheckpoint,
+  savePageCheckpoint,
+  useScrollCheckpoint,
+} from '~/composables/usePageCheckpoint'
 import type { AdminRecordPayload } from '~/stores/adminCsr'
 
 definePageMeta({
@@ -51,16 +58,53 @@ function parseTabFromQuery(value: unknown): AdminTabKey {
 }
 
 const activeView = ref<AdminTabKey>(parseTabFromQuery(route.query.tab))
+const { restoreScrollCheckpoint } = useScrollCheckpoint(() => '/admin')
+
+interface AdminWorkspaceCheckpoint {
+  activeView: AdminTabKey
+  activeRecordCategory: CsrCategoryCode
+  recordFilter: {
+    status: RecordPublishStatus | ''
+    q: string
+  }
+  queueFilter: {
+    status: SubmissionStatus | ''
+    category: CsrCategoryCode | ''
+    q: string
+  }
+}
+
+function getAdminCheckpointKey(): string | null {
+  return authStore.user?.id ? `admin:${authStore.user.id}` : null
+}
+
+function persistAdminCheckpoint() {
+  if (!import.meta.client) return
+  const key = getAdminCheckpointKey()
+  if (!key) return
+  savePageCheckpoint<AdminWorkspaceCheckpoint>(
+    key,
+    {
+      activeView: activeView.value,
+      activeRecordCategory: activeRecordCategory.value,
+      recordFilter: { ...recordFilter },
+      queueFilter: { ...queueFilter },
+    },
+    { userScoped: true },
+  )
+}
 
 watch(
   () => route.query.tab,
   (tab) => {
     activeView.value = parseTabFromQuery(tab)
+    persistAdminCheckpoint()
   },
 )
 
 function selectTab(tab: AdminTabKey) {
   activeView.value = tab
+  persistAdminCheckpoint()
   const nextQuery = { ...route.query }
   if (tab === 'overview') {
     delete nextQuery.tab
@@ -119,6 +163,76 @@ await useAsyncData('admin-init', async () => {
   return true
 })
 
+onMounted(async () => {
+  const isReload = isBrowserReloadNavigation()
+  if (!authStore.isAdmin) return
+
+  const key = getAdminCheckpointKey()
+  const saved = key
+    ? loadPageCheckpoint<AdminWorkspaceCheckpoint>(key, { userScoped: true })
+    : null
+
+  if (saved) {
+    let needsRefetchRecords = false
+    let needsRefetchQueue = false
+
+    if (!route.query.tab && VALID_TABS.includes(saved.activeView) && saved.activeView !== activeView.value) {
+      activeView.value = saved.activeView
+    }
+    if (CSR_CATEGORY_CODES.includes(saved.activeRecordCategory)) {
+      if (saved.activeRecordCategory !== activeRecordCategory.value) {
+        activeRecordCategory.value = saved.activeRecordCategory
+        needsRefetchRecords = true
+      }
+    }
+    if (saved.recordFilter) {
+      if (
+        saved.recordFilter.status !== recordFilter.status ||
+        saved.recordFilter.q !== recordFilter.q
+      ) {
+        recordFilter.status = saved.recordFilter.status
+        recordFilter.q = saved.recordFilter.q
+        needsRefetchRecords = true
+      }
+    }
+    if (saved.queueFilter) {
+      if (
+        saved.queueFilter.status !== queueFilter.status ||
+        saved.queueFilter.category !== queueFilter.category ||
+        saved.queueFilter.q !== queueFilter.q
+      ) {
+        queueFilter.status = saved.queueFilter.status
+        queueFilter.category = saved.queueFilter.category
+        queueFilter.q = saved.queueFilter.q
+        needsRefetchQueue = true
+      }
+    }
+
+    const jobs: Promise<unknown>[] = []
+    if (needsRefetchRecords) {
+      jobs.push(
+        adminStore.fetchRecords({
+          category: activeRecordCategory.value,
+          status: recordFilter.status,
+          q: recordFilter.q,
+        }),
+      )
+    }
+    if (needsRefetchQueue) {
+      jobs.push(adminStore.fetchSubmissions(queueFilter))
+    }
+    if (jobs.length > 0) {
+      await Promise.all(jobs)
+    }
+  } else {
+    persistAdminCheckpoint()
+  }
+
+  if (isReload) {
+    restoreScrollCheckpoint()
+  }
+})
+
 watch(
   () => authStore.isAdmin,
   async (isAdmin) => {
@@ -146,6 +260,7 @@ async function handleQueueFilterChange(filter: {
   queueFilter.status = filter.status
   queueFilter.category = filter.category
   queueFilter.q = filter.q
+  persistAdminCheckpoint()
   await adminStore.fetchSubmissions(queueFilter)
 }
 
@@ -163,6 +278,7 @@ function isMissingFundReleaseProof(sub: CsrSubmissionDto): boolean {
 // Records CRUD handlers
 async function handleRecordCategoryChange(category: CsrCategoryCode) {
   activeRecordCategory.value = category
+  persistAdminCheckpoint()
 }
 
 async function handleRecordFilterChange(filter: {
@@ -173,6 +289,7 @@ async function handleRecordFilterChange(filter: {
   activeRecordCategory.value = filter.category
   recordFilter.status = filter.status
   recordFilter.q = filter.q
+  persistAdminCheckpoint()
   await adminStore.fetchRecords(filter)
 }
 
@@ -254,16 +371,16 @@ const totalRecordsCount = computed(() => {
 
 <template>
   <div class="flex min-h-screen flex-col overflow-x-clip bg-canvas text-ink">
-    <!-- Quiet Admin Top Bar -->
-    <header class="sticky top-0 z-30 w-full border-b border-border bg-surface">
+    <!-- Navy Brand Admin Top Bar -->
+    <header class="sticky top-0 z-30 w-full border-b border-white/10 bg-navy-900 text-white">
       <div class="flex h-14 w-full items-center justify-between gap-4 px-4 sm:px-6">
         <div class="flex min-w-0 items-center gap-2.5">
           <img
-            src="/images/digitek-logo.svg"
+            src="/images/digitek-putih.webp"
             alt="Logo PT. Digital Teknologi Perkasa"
-            class="h-6 w-6 shrink-0"
+            class="h-6 w-auto shrink-0 object-contain"
           >
-          <span class="truncate font-display text-sm font-semibold text-ink">
+          <span class="truncate font-display text-sm font-semibold text-white">
             Admin CSR Digitek
           </span>
         </div>
@@ -271,19 +388,19 @@ const totalRecordsCount = computed(() => {
         <div class="flex shrink-0 items-center gap-4">
           <NuxtLink
             to="/"
-            class="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink"
+            class="inline-flex items-center gap-1 text-xs font-medium text-slate-300 transition-colors hover:text-cyan"
           >
             <span>Halaman publik</span>
             <ExternalLink class="h-3.5 w-3.5" />
           </NuxtLink>
 
           <template v-if="authStore.isAuthenticated">
-            <span class="hidden max-w-[180px] truncate border-l border-border pl-4 text-xs text-ink-muted md:inline">
+            <span class="hidden max-w-[180px] truncate border-l border-white/15 pl-4 text-xs text-slate-300 md:inline">
               {{ authStore.user?.fullName }}
             </span>
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-muted hover:border-red-200 hover:bg-danger-soft hover:text-danger"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-navy-950/60 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-red-400/50 hover:bg-red-500/15 hover:text-red-200"
               title="Keluar"
               @click="handleLogout"
             >
@@ -373,11 +490,11 @@ const totalRecordsCount = computed(() => {
           <!-- VIEW 1: RINGKASAN -->
           <template v-if="activeView === 'overview'">
             <div>
-              <h1 class="font-display text-xl font-semibold text-ink sm:text-2xl">
+              <h1 class="font-display text-xl font-semibold text-navy-900 sm:text-2xl">
                 Ringkasan operasional
               </h1>
               <p class="mt-1 text-sm text-ink-muted">
-                Pantau antrean permohonan bantuan dan status publikasi lima kategori program CSR perusahaan.
+                Pantau antrean permohonan bantuan dan status publikasi enam kategori program CSR perusahaan.
               </p>
             </div>
 
@@ -387,10 +504,10 @@ const totalRecordsCount = computed(() => {
               :loading="adminStore.loadingOverview"
             />
 
-            <!-- 5-Category Breakdown Table -->
+            <!-- 6-Category Breakdown Table -->
             <section class="overflow-hidden rounded-xl border border-border bg-surface">
               <div class="border-b border-border px-5 py-4">
-                <h2 class="font-display text-sm font-semibold text-ink">
+                <h2 class="font-display text-sm font-semibold text-navy-900">
                   Rekapitulasi kategori program
                 </h2>
               </div>
@@ -398,7 +515,7 @@ const totalRecordsCount = computed(() => {
               <div class="overflow-x-auto">
                 <table class="w-full border-collapse text-left text-sm">
                   <thead>
-                    <tr class="border-b border-border bg-canvas text-xs font-medium text-ink-subtle">
+                    <tr class="border-b border-navy-800 bg-navy-900 text-xs font-medium text-slate-100">
                       <th class="px-5 py-3">Kategori</th>
                       <th class="px-5 py-3 text-right">Dipublikasikan</th>
                       <th class="px-5 py-3 text-right">Draf</th>
@@ -503,6 +620,9 @@ const totalRecordsCount = computed(() => {
             v-else-if="activeView === 'queue'"
             :submissions="adminStore.submissions"
             :loading="adminStore.loadingSubmissions"
+            :initial-status="queueFilter.status"
+            :initial-category="queueFilter.category"
+            :initial-query="queueFilter.q"
             @filter-change="handleQueueFilterChange"
           />
 
@@ -511,6 +631,8 @@ const totalRecordsCount = computed(() => {
             v-else-if="activeView === 'records'"
             :records="adminStore.records"
             :active-category="activeRecordCategory"
+            :initial-status="recordFilter.status"
+            :initial-query="recordFilter.q"
             :loading="adminStore.loadingRecords"
             :mutating="adminStore.mutating"
             @change-category="handleRecordCategoryChange"

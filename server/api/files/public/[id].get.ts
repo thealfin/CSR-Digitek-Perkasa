@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
       throw new ForbiddenError('Berkas privat tidak dapat diakses melalui endpoint publik.')
     }
 
-    const buffer = await storage.readFile('PUBLIC', attachment.fileKey)
+    const stream = await storage.readFileStream('PUBLIC', attachment.fileKey)
 
     setResponseHeader(event, 'Content-Type', attachment.mimeType)
     setResponseHeader(
@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
     setResponseHeader(event, 'Cache-Control', 'public, max-age=3600')
     setResponseHeader(event, 'X-Content-Type-Options', 'nosniff')
 
-    return buffer
+    return sendStream(event, stream)
   } catch (err) {
     try {
       toHttpError(err)

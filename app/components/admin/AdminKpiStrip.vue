@@ -78,9 +78,9 @@ const cards = computed(() => [
     <div
       v-for="card in cards"
       :key="card.key"
-      class="rounded-xl border border-border bg-surface p-5"
+      class="rounded-xl border border-border border-t-2 border-t-navy-800 bg-surface p-5"
     >
-      <p class="text-xs text-ink-subtle">
+      <p class="text-xs font-medium text-ink-muted">
         {{ card.label }}
       </p>
       <div
@@ -89,11 +89,11 @@ const cards = computed(() => [
       />
       <p
         v-else
-        class="mt-1.5 font-display text-2xl font-semibold text-ink tabular-nums"
+        class="mt-1.5 font-display text-2xl font-semibold text-navy-900 tabular-nums"
       >
         {{ formatNumberID(card.value) }}
       </p>
-      <p class="mt-1 text-xs text-ink-muted">
+      <p class="mt-1 text-xs text-ink-subtle">
         {{ card.subtext }}
       </p>
     </div>

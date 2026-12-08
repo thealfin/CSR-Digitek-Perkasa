@@ -1,26 +1,28 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { createClient, type Client } from '@libsql/client'
-import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { neonConfig, Pool } from '@neondatabase/serverless'
+import { drizzle as drizzleNeon } from 'drizzle-orm/neon-serverless'
+import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 import * as schema from './schema'
 
-export type LibSqlClient = Client
-export type DrizzleDatabase = LibSQLDatabase<typeof schema>
+export type DrizzleDatabase = PgDatabase<PgQueryResultHKT, typeof schema>
 
 export interface DatabaseConnection {
-  client: LibSqlClient
   db: DrizzleDatabase
   isRemote: boolean
   isMemory: boolean
+  execRaw: (sqlText: string) => Promise<void>
+  queryRaw: <T extends Record<string, unknown> = Record<string, unknown>>(
+    sqlText: string,
+    params?: unknown[],
+  ) => Promise<T[]>
   init: () => Promise<void>
-  close: () => void
+  close: () => Promise<void>
 }
 
 export interface DatabaseConnectOptions {
-  dbPath?: string
-  tursoUrl?: string
-  tursoAuthToken?: string
+  databaseUrl?: string
+  memory?: boolean
 }
 
 export function loadEnvFileIfPresent(): void {
@@ -33,6 +35,7 @@ export function loadEnvFileIfPresent(): void {
     const eqIndex = line.indexOf('=')
     if (eqIndex <= 0) continue
     const key = line.slice(0, eqIndex).trim()
+    if (!/^[A-Z0-9_]+$/i.test(key)) continue
     let val = line.slice(eqIndex + 1).trim()
     if (
       (val.startsWith('"') && val.endsWith('"')) ||
@@ -49,6 +52,7 @@ export function loadEnvFileIfPresent(): void {
 export const BOOTSTRAP_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
+  neon_auth_user_id TEXT UNIQUE,
   full_name TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
   phone TEXT NOT NULL,
@@ -62,9 +66,11 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at TEXT NOT NULL
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS neon_auth_user_id TEXT UNIQUE;
+
 CREATE TABLE IF NOT EXISTS csr_records (
   id TEXT PRIMARY KEY,
-  category_code TEXT NOT NULL CHECK (category_code IN ('TEACHER_SUBSIDY', 'SARPRAS_ASSET', 'MEAL_SCHEDULE', 'QURBAN_ANIMAL', 'LAZIS_CONTRIBUTION')),
+  category_code TEXT NOT NULL CHECK (category_code IN ('TEACHER_SUBSIDY', 'STUDENT_SCHOLARSHIP', 'SARPRAS_ASSET', 'MEAL_SCHEDULE', 'QURBAN_ANIMAL', 'LAZIS_CONTRIBUTION')),
   title TEXT NOT NULL,
   description TEXT NOT NULL,
   region TEXT NOT NULL,
@@ -91,6 +97,22 @@ CREATE TABLE IF NOT EXISTS csr_teacher_subsidies (
   subsidy_status TEXT NOT NULL CHECK (subsidy_status IN ('AKTIF', 'SELESAI')),
   subsidy_scheme TEXT NOT NULL,
   monthly_amount_idr INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS csr_student_scholarships (
+  record_id TEXT PRIMARY KEY REFERENCES csr_records(id) ON DELETE CASCADE,
+  honorific TEXT NOT NULL,
+  student_full_name TEXT NOT NULL,
+  university_name TEXT NOT NULL,
+  study_program TEXT NOT NULL,
+  education_level TEXT NOT NULL CHECK (education_level IN ('D3', 'D4', 'S1', 'S2', 'S3')),
+  funding_type TEXT NOT NULL CHECK (funding_type IN ('LUMP_SUM', 'PER_SEMESTER')),
+  amount_idr INTEGER NOT NULL DEFAULT 0,
+  semester_count INTEGER NOT NULL DEFAULT 1,
+  total_disbursed_idr INTEGER NOT NULL DEFAULT 0,
+  academic_period TEXT NOT NULL,
+  scholarship_status TEXT NOT NULL CHECK (scholarship_status IN ('AKTIF', 'LULUS', 'SELESAI')),
+  documentation_url TEXT
 );
 
 CREATE TABLE IF NOT EXISTS csr_sarpras_assets (
@@ -143,7 +165,7 @@ CREATE TABLE IF NOT EXISTS csr_submissions (
   submission_code TEXT NOT NULL UNIQUE,
   applicant_user_id TEXT NOT NULL REFERENCES users(id),
   organization_name TEXT NOT NULL,
-  category_code TEXT NOT NULL CHECK (category_code IN ('TEACHER_SUBSIDY', 'SARPRAS_ASSET', 'MEAL_SCHEDULE', 'QURBAN_ANIMAL', 'LAZIS_CONTRIBUTION')),
+  category_code TEXT NOT NULL CHECK (category_code IN ('TEACHER_SUBSIDY', 'STUDENT_SCHOLARSHIP', 'SARPRAS_ASSET', 'MEAL_SCHEDULE', 'QURBAN_ANIMAL', 'LAZIS_CONTRIBUTION')),
   title TEXT NOT NULL,
   background TEXT NOT NULL,
   location TEXT NOT NULL,
@@ -159,8 +181,8 @@ CREATE TABLE IF NOT EXISTS csr_submissions (
   updated_at TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_csr_submissions_applicant ON csr_submissions(applicant_user_id, status);
-CREATE INDEX IF NOT EXISTS idx_csr_submissions_status ON csr_submissions(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_csr_submissions_applicant ON csr_submissions(applicant_user_id);
+CREATE INDEX IF NOT EXISTS idx_csr_submissions_status ON csr_submissions(status, category_code);
 
 CREATE TABLE IF NOT EXISTS csr_submission_logs (
   id TEXT PRIMARY KEY,
@@ -191,62 +213,74 @@ CREATE TABLE IF NOT EXISTS csr_media_attachments (
 CREATE INDEX IF NOT EXISTS idx_csr_media_owner ON csr_media_attachments(owner_type, owner_id);
 `
 
-export const DEFAULT_DB_PATH = 'database/csr_digitek.sqlite'
+export async function createDrizzleDatabase(
+  opts: DatabaseConnectOptions = {},
+): Promise<DatabaseConnection> {
+  if (opts.memory) {
+    // Dynamic import keeps PGlite strictly in Vitest and out of production server bundles
+    const [{ PGlite }, { drizzle: drizzlePglite }] = await Promise.all([
+      import('@electric-sql/pglite'),
+      import('drizzle-orm/pglite'),
+    ])
+    const client = new PGlite()
+    const db = drizzlePglite(client, { schema }) as unknown as DrizzleDatabase
+    let initialized = false
 
-export function createDrizzleDatabase(
-  input: string | DatabaseConnectOptions = DEFAULT_DB_PATH,
-): DatabaseConnection {
-  const opts: DatabaseConnectOptions = typeof input === 'string' ? { dbPath: input } : input
-  const rawDbPath = opts.dbPath
-  const isMemory = rawDbPath === ':memory:'
-
-  let url: string
-  let authToken: string | undefined
-  let isRemote = false
-
-  if (isMemory) {
-    url = ':memory:'
-  } else if (opts.tursoUrl && /^libsql:\/\/|^https?:\/\//i.test(opts.tursoUrl)) {
-    url = opts.tursoUrl.trim()
-    authToken = opts.tursoAuthToken?.trim()
-    isRemote = true
-  } else if (rawDbPath && /^libsql:\/\/|^https?:\/\//i.test(rawDbPath)) {
-    url = rawDbPath.trim()
-    authToken = opts.tursoAuthToken?.trim()
-    isRemote = true
-  } else {
-    const filePath = resolve(rawDbPath || DEFAULT_DB_PATH)
-    mkdirSync(dirname(filePath), { recursive: true })
-    url = pathToFileURL(filePath).href
-  }
-
-  const client = createClient(authToken ? { url, authToken } : { url })
-  const db = drizzle(client, { schema })
-
-  let initialized = false
-  const init = async (): Promise<void> => {
-    if (initialized) return
-    await client.execute('PRAGMA foreign_keys = ON')
-    if (!isMemory && !isRemote) {
-      // Production-grade SQLite baseline PRAGMAs (konsultan-sqlite-engineer)
-      await client.execute('PRAGMA journal_mode = WAL')
-      await client.execute('PRAGMA busy_timeout = 5000')
-      await client.execute('PRAGMA synchronous = NORMAL')
-      await client.execute('PRAGMA cache_size = -20000')
-      await client.execute('PRAGMA temp_store = MEMORY')
+    return {
+      db,
+      isRemote: false,
+      isMemory: true,
+      execRaw: async (sqlText: string) => {
+        await client.exec(sqlText)
+      },
+      queryRaw: async <T extends Record<string, unknown>>(sqlText: string, params: unknown[] = []) => {
+        const res = await client.query<T>(sqlText, params)
+        return res.rows
+      },
+      init: async () => {
+        if (initialized) return
+        await client.exec(BOOTSTRAP_SCHEMA_SQL)
+        initialized = true
+      },
+      close: async () => {
+        await client.close()
+      },
     }
-    await client.executeMultiple(BOOTSTRAP_SCHEMA_SQL)
-    initialized = true
   }
+
+  loadEnvFileIfPresent()
+  const databaseUrl = (opts.databaseUrl ?? process.env.DATABASE_URL ?? process.env.POSTGRES_URL ?? '').trim()
+  if (!databaseUrl) {
+    throw new Error('DATABASE_URL (Neon PostgreSQL) wajib diisi di .env.')
+  }
+
+  // Node 22+ and Vercel Serverless provide global WebSocket natively for Neon Pool transactions
+  if (typeof globalThis.WebSocket !== 'undefined' && !neonConfig.webSocketConstructor) {
+    neonConfig.webSocketConstructor = globalThis.WebSocket
+  }
+
+  const pool = new Pool({ connectionString: databaseUrl })
+  const db = drizzleNeon(pool, { schema }) as unknown as DrizzleDatabase
+  let initialized = false
 
   return {
-    client,
     db,
-    isRemote,
-    isMemory,
-    init,
-    close: () => {
-      client.close()
+    isRemote: true,
+    isMemory: false,
+    execRaw: async (sqlText: string) => {
+      await pool.query(sqlText)
+    },
+    queryRaw: async <T extends Record<string, unknown>>(sqlText: string, params: unknown[] = []) => {
+      const res = await pool.query<T>(sqlText, params)
+      return res.rows
+    },
+    init: async () => {
+      if (initialized) return
+      await pool.query(BOOTSTRAP_SCHEMA_SQL)
+      initialized = true
+    },
+    close: async () => {
+      await pool.end()
     },
   }
 }

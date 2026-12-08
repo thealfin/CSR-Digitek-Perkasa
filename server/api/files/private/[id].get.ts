@@ -36,7 +36,7 @@ export default defineEventHandler(async (event) => {
       throw new ForbiddenError('Tautan unduh sementara tidak valid atau parameter tanda tangan tidak lengkap.')
     }
 
-    const { attachment, buffer } = await submissionWorkflowService.readAttachmentBySignedToken(
+    const { attachment, stream } = await submissionWorkflowService.readAttachmentStreamBySignedToken(
       id,
       signedToken,
       user.id,
@@ -51,7 +51,7 @@ export default defineEventHandler(async (event) => {
     setResponseHeader(event, 'Cache-Control', 'private, no-store, max-age=0')
     setResponseHeader(event, 'X-Content-Type-Options', 'nosniff')
 
-    return buffer
+    return sendStream(event, stream)
   } catch (err) {
     try {
       toHttpError(err)

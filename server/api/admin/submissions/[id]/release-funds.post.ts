@@ -27,6 +27,22 @@ export default defineEventHandler(async (event) => {
       throw new ValidationError('ID pengajuan tidak ditemukan.')
     }
 
+    const contentType = getRequestHeader(event, 'content-type') || ''
+    if (!contentType.includes('multipart/form-data')) {
+      const body = await readBody<{ uploadTokens?: string[]; note?: string } | null>(event)
+      const tokens = Array.isArray(body?.uploadTokens)
+        ? body.uploadTokens.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+        : []
+      const note = typeof body?.note === 'string' && body.note.trim() ? body.note.trim() : null
+      const submission = await submissionWorkflowService.releaseFundsWithProofTokens(
+        admin,
+        id,
+        tokens,
+        note,
+      )
+      return { submission }
+    }
+
     const parts = await readMultipartFormData(event)
     if (!parts || parts.length === 0) {
       throw new ValidationError(

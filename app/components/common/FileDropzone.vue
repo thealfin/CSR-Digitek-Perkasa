@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { AlertCircle, Camera, CheckCircle2, FileText, Image as ImageIcon, Lock, UploadCloud, X } from 'lucide-vue-next'
+import { isConvertibleImageFile, isLargePdfFile } from '~/utils/mediaConverter'
 
 const props = withDefaults(
   defineProps<{
@@ -9,6 +10,7 @@ const props = withDefaults(
     hint?: string
     accept: string
     maxSizeMb?: number
+    maxRawSizeMb?: number
     isPrivate?: boolean
     existingFilename?: string
     required?: boolean
@@ -18,6 +20,7 @@ const props = withDefaults(
     modelValue: null,
     hint: undefined,
     maxSizeMb: 5,
+    maxRawSizeMb: 20,
     isPrivate: false,
     existingFilename: undefined,
     required: false,
@@ -83,10 +86,18 @@ onBeforeUnmount(() => {
   revokePreview()
 })
 
+const willOptimizeToWebp = computed(() => {
+  const file = props.modelValue
+  if (!file) return false
+  return isConvertibleImageFile(file) || isLargePdfFile(file)
+})
+
 function validateFile(file: File): string | null {
-  const maxBytes = props.maxSizeMb * 1024 * 1024
+  const canAutoOptimize = isConvertibleImageFile(file) || isLargePdfFile(file)
+  const effectiveMaxMb = canAutoOptimize ? Math.max(props.maxSizeMb, props.maxRawSizeMb) : props.maxSizeMb
+  const maxBytes = effectiveMaxMb * 1024 * 1024
   if (file.size > maxBytes) {
-    return `Ukuran berkas "${file.name}" (${formatFileSize(file.size)}) melebihi batas maksimal ${props.maxSizeMb} MB.`
+    return `Ukuran berkas "${file.name}" (${formatFileSize(file.size)}) melebihi batas maksimal ${effectiveMaxMb} MB.`
   }
 
   if (allowedExtensions.value.length > 0) {
@@ -224,7 +235,10 @@ function clearFile() {
           </p>
           <p class="mt-0.5 flex items-center gap-1.5 text-xs text-ink-muted tabular-nums">
             <CheckCircle2 class="h-3.5 w-3.5 text-verified" />
-            <span>Siap diunggah &middot; {{ formatFileSize(modelValue.size) }}</span>
+            <span>
+              Siap diunggah &middot; {{ formatFileSize(modelValue.size) }}
+              <template v-if="willOptimizeToWebp"> &middot; Otomatis ke WebP</template>
+            </span>
           </p>
         </div>
       </div>
