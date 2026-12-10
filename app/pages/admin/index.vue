@@ -7,6 +7,7 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-vue-next'
+import AdminAnalyticsSection from '~/components/admin/AdminAnalyticsSection.vue'
 import AdminApplicantsTable from '~/components/admin/AdminApplicantsTable.vue'
 import AdminKpiStrip from '~/components/admin/AdminKpiStrip.vue'
 import AdminRecordManager from '~/components/admin/AdminRecordManager.vue'
@@ -499,6 +500,12 @@ const totalRecordsCount = computed(() => {
             </div>
 
             <AdminKpiStrip
+              :overview="adminStore.overview"
+              :submissions="adminStore.submissions"
+              :loading="adminStore.loadingOverview"
+            />
+
+            <AdminAnalyticsSection
               :overview="adminStore.overview"
               :submissions="adminStore.submissions"
               :loading="adminStore.loadingOverview"

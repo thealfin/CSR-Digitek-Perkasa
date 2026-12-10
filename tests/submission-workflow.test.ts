@@ -376,15 +376,15 @@ describe('Submission Workflow State Machine, Handover Proof Gate, Audit Logs & S
     const { submissionWorkflowService } = container
 
     const draft = await submissionWorkflowService.createSubmission(applicant, {
-      categoryCode: 'MEAL_SCHEDULE',
+      categoryCode: 'QURBAN_ANIMAL',
       organizationName: 'Pesantren Al-Hikmah Bandung',
-      title: 'Pengajuan Jumat Berkah Santri',
+      title: 'Pengajuan Hewan Qurban Pesantren',
       background:
-        'Permohonan paket nasi kotak untuk program Jumat Berkah bersama santri dan warga sekitar pesantren.',
+        'Permohonan hewan qurban untuk penyaluran daging qurban bersama santri dan warga sekitar pesantren.',
       location: 'Bandung Barat',
       region: 'Kab. Bandung Barat',
-      requestedAmountIdr: 5000000,
-      requestedQuantity: 200,
+      requestedAmountIdr: 25000000,
+      requestedQuantity: 2,
       targetBeneficiaries: 200,
       submitImmediately: false,
     })
@@ -509,5 +509,62 @@ describe('Submission Workflow State Machine, Handover Proof Gate, Audit Logs & S
         { buffer: SAMPLE_PNG_BUFFER, originalFilename: 'slip.png', mimeType: 'image/png' },
       ]),
     ).rejects.toThrow(ValidationError)
+  })
+
+  it('rejects MEAL_SCHEDULE submissions and keeps destination bank account private to applicant & admin', async () => {
+    const { submissionWorkflowService, publicCatalogService } = container
+
+    await expect(
+      submissionWorkflowService.createSubmission(applicant, {
+        categoryCode: 'MEAL_SCHEDULE',
+        organizationName: 'Pesantren Al-Hikmah Lampung',
+        title: 'Pengajuan Nasi Kotak Jumat',
+        background: 'Permohonan nasi kotak rutin Jumat untuk santri dan warga sekitar masjid.',
+        location: 'Way Halim, Bandar Lampung',
+        region: 'Kota Bandar Lampung',
+        requestedAmountIdr: 3000000,
+        requestedQuantity: 100,
+        targetBeneficiaries: 100,
+        submitImmediately: true,
+      }),
+    ).rejects.toThrow(ValidationError)
+
+    const sub = await submissionWorkflowService.createSubmission(applicant, {
+      categoryCode: 'LAZIS_CONTRIBUTION',
+      organizationName: 'LAZIS Al-Hikmah Lampung',
+      title: 'Penyaluran Zakat Pendidikan Dhuafa',
+      background: 'Penyaluran bantuan biaya sekolah untuk anak yatim dan keluarga prasejahtera di Way Halim.',
+      location: 'Way Halim, Bandar Lampung',
+      region: 'Kota Bandar Lampung',
+      requestedAmountIdr: 15000000,
+      requestedQuantity: 1,
+      targetBeneficiaries: 30,
+      categoryMetadata: {
+        bankName: 'Bank Syariah Indonesia (BSI)',
+        bankAccountNumber: '7123456789',
+        bankAccountHolder: 'Yayasan Al-Hikmah Lampung',
+      },
+      submitImmediately: true,
+    })
+
+    const forAdmin = await submissionWorkflowService.getSubmissionForUser(admin, sub.id)
+    expect(forAdmin.categoryMetadata?.bankName).toBe('Bank Syariah Indonesia (BSI)')
+    expect(forAdmin.categoryMetadata?.bankAccountNumber).toBe('7123456789')
+    expect(forAdmin.categoryMetadata?.bankAccountHolder).toBe('Yayasan Al-Hikmah Lampung')
+
+    await submissionWorkflowService.transitionStatus(admin, sub.id, 'UNDER_REVIEW', 'Review')
+    await submissionWorkflowService.transitionStatus(admin, sub.id, 'APPROVED', 'Setuju')
+    await submissionWorkflowService.releaseFundsWithProof(
+      admin,
+      sub.id,
+      [{ buffer: SAMPLE_PNG_BUFFER, originalFilename: 'slip.png', mimeType: 'image/png' }],
+      'Dana dicairkan ke rekening yayasan.',
+    )
+    await submissionWorkflowService.submitHandoverProof(applicant, sub.id, [
+      { buffer: SAMPLE_PNG_BUFFER, originalFilename: 'serah-terima.png', mimeType: 'image/png' },
+    ])
+    const converted = await submissionWorkflowService.convertApprovedToPublicRecord(sub.id, admin)
+    const publicDetail = await publicCatalogService.getPublicRecordDetail(converted.record.id)
+    expect(JSON.stringify(publicDetail)).not.toContain('7123456789')
   })
 })

@@ -47,14 +47,14 @@ const showApplicantPwaBanner = computed(
     (canInstall.value || isIos.value),
 )
 
-const viewMode = ref<'list' | 'form'>('list')
+const viewMode = ref<'list' | 'detail' | 'form'>('list')
 const editingSubmission = ref<CsrSubmissionDto | null>(null)
 const signingAttachmentId = ref<string | null>(null)
 const previewError = ref<string | null>(null)
 const { restoreScrollCheckpoint } = useScrollCheckpoint(() => '/pengajuan')
 
 interface PengajuanCheckpoint {
-  viewMode: 'list' | 'form'
+  viewMode: 'list' | 'detail' | 'form'
   selectedSubmissionId: string | null
   editingSubmissionId: string | null
 }
@@ -101,6 +101,13 @@ function restorePengajuanCheckpoint() {
       editingSubmission.value = null
       viewMode.value = 'form'
     }
+  } else if (
+    saved.viewMode === 'detail' &&
+    saved.selectedSubmissionId &&
+    submissionStore.submissions.some((s) => s.id === saved.selectedSubmissionId)
+  ) {
+    editingSubmission.value = null
+    viewMode.value = 'detail'
   } else {
     editingSubmission.value = null
     viewMode.value = 'list'
@@ -157,7 +164,12 @@ function handleBackToList() {
 
 function handleSelectSubmission(submission: CsrSubmissionDto) {
   submissionStore.selectSubmission(submission.id)
+  viewMode.value = 'detail'
+  submissionStore.clearFeedback()
   persistPengajuanCheckpoint()
+  if (import.meta.client) {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 }
 
 function handleEditOrRevise(submission: CsrSubmissionDto) {
@@ -178,7 +190,8 @@ async function handleSubmitForm(payload: SubmissionFormPayload, editingId?: stri
       await clearOfflineSubmissionDraft(authStore.user.id)
     }
     editingSubmission.value = null
-    viewMode.value = 'list'
+    submissionStore.selectSubmission(result.id)
+    viewMode.value = 'detail'
     persistPengajuanCheckpoint()
   }
 }
@@ -419,38 +432,28 @@ async function handlePreviewAttachment(attachment: CsrMediaAttachmentDto) {
         @cancel-edit="handleBackToList"
       />
 
-      <!-- Focused Master-Detail List & Tracker Mode -->
-      <div v-else class="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div class="min-w-0 lg:col-span-5">
-          <SubmissionHistoryList
-            :submissions="submissionStore.submissions"
-            :selected-id="submissionStore.selectedSubmission?.id"
-            :loading="submissionStore.loading"
-            @select="handleSelectSubmission"
-            @create-new="handleStartNew"
-          />
-        </div>
+      <!-- Focused Full-Width Detail Status Mode -->
+      <SubmissionStatusTracker
+        v-else-if="viewMode === 'detail' && submissionStore.selectedSubmission"
+        :submission="submissionStore.selectedSubmission"
+        :signing-attachment-id="signingAttachmentId"
+        :uploading-proof="submissionStore.submitting"
+        :upload-error="submissionStore.error"
+        @edit-draft="handleEditOrRevise"
+        @revise="handleEditOrRevise"
+        @preview-attachment="handlePreviewAttachment"
+        @upload-handover-proof="handleUploadHandoverProof"
+      />
 
-        <div class="min-w-0 lg:col-span-7">
-          <SubmissionStatusTracker
-            v-if="submissionStore.selectedSubmission"
-            :submission="submissionStore.selectedSubmission"
-            :signing-attachment-id="signingAttachmentId"
-            :uploading-proof="submissionStore.submitting"
-            :upload-error="submissionStore.error"
-            @edit-draft="handleEditOrRevise"
-            @revise="handleEditOrRevise"
-            @preview-attachment="handlePreviewAttachment"
-            @upload-handover-proof="handleUploadHandoverProof"
-          />
-          <div
-            v-else
-            class="rounded-xl border border-border bg-surface px-6 py-12 text-center text-sm text-ink-muted"
-          >
-            Pilih salah satu pengajuan di daftar sebelah kiri untuk melihat status pemeriksaan, bukti pencairan, dan riwayat catatan.
-          </div>
-        </div>
-      </div>
+      <!-- Default List-First Mode -->
+      <SubmissionHistoryList
+        v-else
+        :submissions="submissionStore.submissions"
+        :selected-id="submissionStore.selectedSubmission?.id"
+        :loading="submissionStore.loading"
+        @select="handleSelectSubmission"
+        @create-new="handleStartNew"
+      />
     </div>
   </div>
 </template>

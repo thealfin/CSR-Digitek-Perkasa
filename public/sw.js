@@ -2,10 +2,10 @@
 // Security invariant (UU PDP):
 // NEVER cache /api/*, /media/*, /admin*, /masuk, /daftar, or any private/authenticated payloads.
 
-const CACHE_NAME = 'digitek-csr-shell-v1'
+const CACHE_NAME = 'digitek-csr-shell-v2'
 const PRECACHE_ASSETS = [
   '/manifest.webmanifest',
-  '/images/digitek-logo.svg',
+  '/images/digitek.webp',
   '/icons/pwa-192.png',
   '/icons/pwa-512.png',
 ]

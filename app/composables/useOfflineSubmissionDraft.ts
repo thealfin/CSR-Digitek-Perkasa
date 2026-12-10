@@ -17,6 +17,10 @@ export interface OfflineSubmissionFormFields {
   scholarshipStudyProgram?: string
   scholarshipFundingType?: ScholarshipFundingType
   scholarshipSemesterCount?: number
+  payoutMethod?: 'BANK' | 'EWALLET'
+  bankName?: string
+  bankAccountNumber?: string
+  bankAccountHolder?: string
 }
 
 export interface OfflineSubmissionDraftRecord {

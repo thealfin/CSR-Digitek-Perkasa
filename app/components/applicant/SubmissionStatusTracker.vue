@@ -134,6 +134,18 @@ const applicantAttachments = computed(() =>
   props.submission.attachments.filter((att) => att.kind !== 'FUND_RELEASE_PROOF'),
 )
 
+const bankInfo = computed(() => {
+  const meta = props.submission.categoryMetadata ?? {}
+  const payoutMethod = meta.payoutMethod === 'EWALLET' ? 'EWALLET' : 'BANK'
+  const bankName = typeof meta.bankName === 'string' ? meta.bankName.trim() : ''
+  const bankAccountNumber =
+    typeof meta.bankAccountNumber === 'string' ? meta.bankAccountNumber.trim() : ''
+  const bankAccountHolder =
+    typeof meta.bankAccountHolder === 'string' ? meta.bankAccountHolder.trim() : ''
+  if (!bankName && !bankAccountNumber && !bankAccountHolder) return null
+  return { payoutMethod, bankName, bankAccountNumber, bankAccountHolder }
+})
+
 const signingFundProofId = ref<string | null>(null)
 const fundProofSignedMap = ref<Record<string, { url: string; expiresAt: string }>>({})
 const activeFundProofPreviewId = ref<string | null>(null)
@@ -147,8 +159,8 @@ function isPdfMime(mime: string): boolean {
   return mime === 'application/pdf'
 }
 
-async function handleSignFundReleaseProof(att: CsrMediaAttachmentDto) {
-  fundProofSignError.value = null
+async function handleSignFundReleaseProof(att: CsrMediaAttachmentDto, silent = false) {
+  if (!silent) fundProofSignError.value = null
   signingFundProofId.value = att.id
   try {
     const signed = await submissionStore.requestSignedUrl(att.id)
@@ -158,11 +170,34 @@ async function handleSignFundReleaseProof(att: CsrMediaAttachmentDto) {
     }
     activeFundProofPreviewId.value = att.id
   } catch {
-    fundProofSignError.value = `Gagal membuka pratinjau bukti pencairan "${att.originalFilename}".`
+    if (!silent) {
+      fundProofSignError.value = `Gagal membuka pratinjau bukti pencairan "${att.originalFilename}".`
+    }
   } finally {
-    signingFundProofId.value = null
+    if (signingFundProofId.value === att.id) {
+      signingFundProofId.value = null
+    }
   }
 }
+
+async function autoLoadFundReleaseProofPreviews() {
+  if (!import.meta.client) return
+  const proofs = fundReleaseProofs.value
+  if (proofs.length === 0) return
+  for (const proof of proofs) {
+    if (!fundProofSignedMap.value[proof.id]) {
+      await handleSignFundReleaseProof(proof, true)
+    }
+  }
+}
+
+watch(
+  () => [props.submission.id, fundReleaseProofs.value.map((p) => p.id).join(',')],
+  () => {
+    void autoLoadFundReleaseProofPreviews()
+  },
+  { immediate: true },
+)
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 KB'
@@ -271,6 +306,27 @@ function handleSubmitHandoverProof() {
       </div>
     </dl>
 
+    <!-- Destination Bank Account Summary -->
+    <div
+      v-if="bankInfo"
+      class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-navy-800/15 bg-navy-900/[0.03] px-4 py-3 text-xs"
+    >
+      <div>
+        <span class="font-medium text-ink-subtle">
+          {{ bankInfo.payoutMethod === 'EWALLET' ? 'E-Wallet tujuan pencairan:' : 'Rekening tujuan pencairan:' }}
+        </span>
+        <span class="ml-1.5 font-semibold text-navy-900">{{ bankInfo.bankName }}</span>
+        <span class="mx-1.5 text-ink-subtle">&middot;</span>
+        <span class="font-mono font-semibold text-navy-900 tabular-nums">{{ bankInfo.bankAccountNumber }}</span>
+        <span v-if="bankInfo.bankAccountHolder" class="ml-1.5 text-ink-muted">
+          (a.n. {{ bankInfo.bankAccountHolder }})
+        </span>
+      </div>
+      <span class="inline-flex items-center gap-1 text-[11px] text-ink-subtle">
+        <Lock class="h-3 w-3" /> Privat (UU PDP)
+      </span>
+    </div>
+
     <!-- 7-Step Progress -->
     <div class="mt-5">
       <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -372,16 +428,16 @@ function handleSubmitHandoverProof() {
       </NuxtLink>
     </div>
 
-    <!-- Fund-Release Proof from Admin Tim CSR -->
+    <!-- Fund-Release Proof from Admin Tim CSR (Auto-previewed) -->
     <div
       v-if="fundReleaseProofs.length > 0 || submission.status === 'FUNDS_RELEASED'"
-      class="mt-5 rounded-xl border border-border bg-canvas p-4 sm:p-5"
+      class="mt-5 rounded-xl border border-emerald-200 border-t-2 border-t-verified bg-verified-soft/40 p-4 sm:p-5"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <Banknote class="h-4 w-4 shrink-0 text-brand-hover" />
-          <h3 class="font-display text-sm font-semibold text-ink">
-            Bukti pencairan dana dari Tim CSR
+          <Banknote class="h-4 w-4 shrink-0 text-verified" />
+          <h3 class="font-display text-sm font-semibold text-navy-900">
+            Bukti pencairan / transfer dana dari Tim CSR
           </h3>
         </div>
         <span class="font-mono text-[11px] text-ink-subtle">Tautan sementara · 15 mnt</span>
@@ -395,20 +451,20 @@ function handleSubmitHandoverProof() {
       </div>
 
       <p v-if="fundReleaseProofs.length === 0" class="mt-2 text-xs text-ink-muted">
-        Tim CSR belum melampirkan bukti pencairan dana untuk permohonan ini. Berkas akan tampil di bagian ini segera setelah diunggah.
+        Tim CSR belum melampirkan bukti pencairan dana untuk permohonan ini. Bukti transfer akan langsung tampil di sini segera setelah diunggah.
       </p>
 
-      <div v-else class="mt-3 space-y-2.5">
+      <div v-else class="mt-3 space-y-3">
         <div
           v-for="proof in fundReleaseProofs"
           :key="proof.id"
-          class="rounded-lg border border-border bg-surface p-3"
+          class="rounded-lg border border-border bg-surface p-3.5"
         >
           <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex min-w-0 items-start gap-2.5">
-              <FileText class="mt-0.5 h-4 w-4 shrink-0 text-brand-hover" />
+              <FileText class="mt-0.5 h-4 w-4 shrink-0 text-verified" />
               <div class="min-w-0">
-                <p class="truncate text-xs font-medium text-ink">
+                <p class="truncate text-xs font-semibold text-navy-900">
                   {{ proof.originalFilename }}
                 </p>
                 <p class="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-subtle tabular-nums">
@@ -421,56 +477,59 @@ function handleSubmitHandoverProof() {
               </div>
             </div>
 
-            <button
-              type="button"
-              :disabled="signingFundProofId === proof.id"
-              class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle disabled:opacity-60"
-              @click="handleSignFundReleaseProof(proof)"
-            >
-              <Loader2 v-if="signingFundProofId === proof.id" class="h-3.5 w-3.5 animate-spin" />
-              <Lock v-else class="h-3.5 w-3.5 text-ink-subtle" />
-              <span>Lihat bukti cair</span>
-            </button>
+            <div class="flex shrink-0 items-center gap-2">
+              <a
+                v-if="fundProofSignedMap[proof.id]"
+                :href="fundProofSignedMap[proof.id]!.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 rounded-lg bg-navy-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-navy-900"
+              >
+                <span>Buka ukuran penuh</span>
+                <ExternalLink class="h-3.5 w-3.5" />
+              </a>
+              <button
+                v-else
+                type="button"
+                :disabled="signingFundProofId === proof.id"
+                class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle disabled:opacity-60"
+                @click="handleSignFundReleaseProof(proof)"
+              >
+                <Loader2 v-if="signingFundProofId === proof.id" class="h-3.5 w-3.5 animate-spin" />
+                <Lock v-else class="h-3.5 w-3.5 text-ink-subtle" />
+                <span>Muat pratinjau</span>
+              </button>
+            </div>
           </div>
 
           <div
             v-if="fundProofSignedMap[proof.id]"
-            class="mt-3 rounded-lg border border-border bg-canvas p-3"
+            class="mt-3 overflow-hidden rounded-lg border border-border bg-canvas"
           >
-            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="text-ink-subtle tabular-nums">
-                Aktif hingga {{ formatDateTimeID(fundProofSignedMap[proof.id]!.expiresAt) }}
-              </span>
-              <a
-                :href="fundProofSignedMap[proof.id]!.url"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 font-medium text-brand-hover hover:underline"
-              >
-                <span>Buka di tab baru</span>
-                <ExternalLink class="h-3.5 w-3.5" />
-              </a>
-            </div>
-
-            <div
-              v-if="activeFundProofPreviewId === proof.id"
-              class="mt-2.5 overflow-hidden rounded-lg border border-border bg-surface"
+            <img
+              v-if="isImageMime(proof.mimeType)"
+              :src="fundProofSignedMap[proof.id]!.url"
+              :alt="proof.originalFilename"
+              class="max-h-80 w-full bg-surface object-contain"
             >
-              <img
-                v-if="isImageMime(proof.mimeType)"
-                :src="fundProofSignedMap[proof.id]!.url"
-                :alt="proof.originalFilename"
-                class="max-h-72 w-full object-contain"
+            <iframe
+              v-else-if="isPdfMime(proof.mimeType)"
+              :src="fundProofSignedMap[proof.id]!.url"
+              :title="proof.originalFilename"
+              class="h-80 w-full border-0 bg-surface"
+            />
+            <div v-else class="p-4 text-center text-xs text-ink-muted">
+              Gunakan tombol Buka ukuran penuh untuk melihat dokumen ini.
+            </div>
+            <div class="flex items-center justify-between border-t border-border px-3 py-1.5 text-[11px] text-ink-subtle tabular-nums">
+              <span>Tautan aman aktif hingga {{ formatDateTimeID(fundProofSignedMap[proof.id]!.expiresAt) }}</span>
+              <button
+                type="button"
+                class="font-medium text-navy-900 hover:underline"
+                @click="handleSignFundReleaseProof(proof)"
               >
-              <iframe
-                v-else-if="isPdfMime(proof.mimeType)"
-                :src="fundProofSignedMap[proof.id]!.url"
-                :title="proof.originalFilename"
-                class="h-72 w-full border-0"
-              />
-              <div v-else class="p-4 text-center text-xs text-ink-muted">
-                Gunakan tautan Buka di tab baru untuk melihat dokumen ini.
-              </div>
+                Perbarui tautan
+              </button>
             </div>
           </div>
         </div>

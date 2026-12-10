@@ -495,6 +495,21 @@ export const CSR_CATEGORY_CODES: readonly CsrCategoryCode[] = [
   'LAZIS_CONTRIBUTION',
 ] as const
 
+/** Categories open for direct applicant submissions (MEAL_SCHEDULE is managed directly by Tim CSR). */
+export const APPLICANT_SUBMISSION_CATEGORIES: readonly CsrCategoryCode[] = [
+  'TEACHER_SUBSIDY',
+  'STUDENT_SCHOLARSHIP',
+  'SARPRAS_ASSET',
+  'QURBAN_ANIMAL',
+  'LAZIS_CONTRIBUTION',
+] as const
+
+/** Submission categories where an item/animal unit quantity input applies. */
+export const QUANTITY_ENABLED_SUBMISSION_CATEGORIES: readonly CsrCategoryCode[] = [
+  'SARPRAS_ASSET',
+  'QURBAN_ANIMAL',
+] as const
+
 export const EDUCATION_LEVELS: readonly EducationLevel[] = ['D3', 'D4', 'S1', 'S2', 'S3'] as const
 
 export const EDUCATION_LEVEL_LABELS: Record<EducationLevel, string> = {

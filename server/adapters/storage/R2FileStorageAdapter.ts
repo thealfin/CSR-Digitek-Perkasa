@@ -87,6 +87,8 @@ export class R2FileStorageAdapter implements FileStoragePort {
           accessKeyId: config.accessKeyId,
           secretAccessKey: config.secretAccessKey,
         },
+        requestChecksumCalculation: 'WHEN_REQUIRED',
+        responseChecksumValidation: 'WHEN_REQUIRED',
       })
   }
 

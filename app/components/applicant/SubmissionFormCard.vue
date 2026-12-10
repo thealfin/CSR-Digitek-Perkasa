@@ -7,10 +7,11 @@ import {
   saveOfflineSubmissionDraft,
 } from '~/composables/useOfflineSubmissionDraft'
 import {
+  APPLICANT_SUBMISSION_CATEGORIES,
   CSR_CATEGORIES,
-  CSR_CATEGORY_CODES,
   EDUCATION_LEVELS,
   EDUCATION_LEVEL_LABELS,
+  QUANTITY_ENABLED_SUBMISSION_CATEGORIES,
   SCHOLARSHIP_FUNDING_LABELS,
   type CsrCategoryCode,
   type CsrSubmissionDto,
@@ -64,6 +65,10 @@ const form = reactive({
   scholarshipStudyProgram: '',
   scholarshipFundingType: 'PER_SEMESTER' as ScholarshipFundingType,
   scholarshipSemesterCount: null as number | null,
+  payoutMethod: 'BANK' as 'BANK' | 'EWALLET',
+  bankName: '',
+  bankAccountNumber: '',
+  bankAccountHolder: '',
 })
 
 const proposalFile = ref<File | null>(null)
@@ -110,6 +115,10 @@ function resetBlankForm() {
   form.scholarshipStudyProgram = ''
   form.scholarshipFundingType = 'PER_SEMESTER'
   form.scholarshipSemesterCount = null
+  form.payoutMethod = 'BANK'
+  form.bankName = ''
+  form.bankAccountNumber = ''
+  form.bankAccountHolder = ''
   proposalFile.value = null
   fieldPhotoFile.value = null
   identityDocFile.value = null
@@ -123,6 +132,9 @@ function hasDraftContent(): boolean {
       form.fullAddress.trim() ||
       form.requestedAmountIdr > 0 ||
       form.beneficiaryGroup.trim() ||
+      form.bankName.trim() ||
+      form.bankAccountNumber.trim() ||
+      form.bankAccountHolder.trim() ||
       proposalFile.value ||
       fieldPhotoFile.value ||
       identityDocFile.value,
@@ -171,6 +183,14 @@ async function hydrateForm() {
         1,
         Number(s.categoryMetadata?.semesterCount || 2) || 1,
       )
+      form.payoutMethod = s.categoryMetadata?.payoutMethod === 'EWALLET' ? 'EWALLET' : 'BANK'
+      form.bankName = String((s.categoryMetadata?.bankName as string | undefined) || '')
+      form.bankAccountNumber = String(
+        (s.categoryMetadata?.bankAccountNumber as string | undefined) || '',
+      )
+      form.bankAccountHolder = String(
+        (s.categoryMetadata?.bankAccountHolder as string | undefined) || '',
+      )
       form.revisionNote = ''
       return
     }
@@ -180,7 +200,9 @@ async function hydrateForm() {
     if (import.meta.client && props.userId) {
       const saved = await loadOfflineSubmissionDraft(props.userId)
       if (saved) {
-        form.categoryCode = saved.form.categoryCode
+        form.categoryCode = APPLICANT_SUBMISSION_CATEGORIES.includes(saved.form.categoryCode)
+          ? saved.form.categoryCode
+          : 'SARPRAS_ASSET'
         form.organizationName = saved.form.organizationName || props.defaultOrganizationName || ''
         form.title = saved.form.title
         form.description = saved.form.description
@@ -202,6 +224,10 @@ async function hydrateForm() {
           saved.form.scholarshipSemesterCount && saved.form.scholarshipSemesterCount > 0
             ? saved.form.scholarshipSemesterCount
             : null
+        form.payoutMethod = saved.form.payoutMethod === 'EWALLET' ? 'EWALLET' : 'BANK'
+        form.bankName = saved.form.bankName || ''
+        form.bankAccountNumber = saved.form.bankAccountNumber || ''
+        form.bankAccountHolder = saved.form.bankAccountHolder || ''
         proposalFile.value = saved.proposalFile ?? null
         fieldPhotoFile.value = saved.fieldPhotoFile ?? null
         identityDocFile.value = saved.identityDocFile ?? null
@@ -241,6 +267,10 @@ function scheduleLocalDraftSave() {
         scholarshipStudyProgram: form.scholarshipStudyProgram,
         scholarshipFundingType: form.scholarshipFundingType,
         scholarshipSemesterCount: Number(form.scholarshipSemesterCount) || 0,
+        payoutMethod: form.payoutMethod,
+        bankName: form.bankName,
+        bankAccountNumber: form.bankAccountNumber,
+        bankAccountHolder: form.bankAccountHolder,
       },
       proposalFile: proposalFile.value,
       fieldPhotoFile: fieldPhotoFile.value,
@@ -298,6 +328,10 @@ watch(
     form.scholarshipStudyProgram,
     form.scholarshipFundingType,
     form.scholarshipSemesterCount,
+    form.payoutMethod,
+    form.bankName,
+    form.bankAccountNumber,
+    form.bankAccountHolder,
     proposalFile.value,
     fieldPhotoFile.value,
     identityDocFile.value,
@@ -308,8 +342,11 @@ watch(
 )
 
 const selectedCategoryMeta = computed(() => CSR_CATEGORIES[form.categoryCode])
+const showQuantityField = computed(() =>
+  QUANTITY_ENABLED_SUBMISSION_CATEGORIES.includes(form.categoryCode),
+)
 
-function validateClient(): boolean {
+function validateClient(submitNow: boolean): boolean {
   validationError.value = null
   if (form.organizationName.trim().length < 2) {
     validationError.value = 'Nama lembaga / komunitas / pemohon minimal 2 karakter.'
@@ -335,13 +372,45 @@ function validateClient(): boolean {
     validationError.value = 'Target penerima manfaat minimal 1 orang.'
     return false
   }
+  if (submitNow) {
+    const isEwallet = form.payoutMethod === 'EWALLET'
+    if (form.bankName.trim().length < 2) {
+      validationError.value = isEwallet
+        ? 'Nama e-wallet tujuan pencairan wajib diisi.'
+        : 'Nama bank tujuan pencairan wajib diisi.'
+      return false
+    }
+    const cleanAccount = form.bankAccountNumber.replace(/[\s-]/g, '')
+    if (!/^[0-9]{6,24}$/.test(cleanAccount)) {
+      validationError.value = isEwallet
+        ? 'Nomor e-wallet / HP tujuan wajib diisi (6–24 digit angka).'
+        : 'Nomor rekening tujuan wajib diisi (6–24 digit angka).'
+      return false
+    }
+    if (form.bankAccountHolder.trim().length < 2) {
+      validationError.value = isEwallet
+        ? 'Nama pemilik akun e-wallet wajib diisi.'
+        : 'Nama pemilik rekening tujuan wajib diisi.'
+      return false
+    }
+  }
   return true
 }
 
 function handleAction(submitNow: boolean) {
-  if (!validateClient()) return
+  if (!validateClient(submitNow)) return
 
   const categoryMetadata: Record<string, unknown> = {}
+  if (form.bankName.trim() || form.bankAccountNumber.trim() || form.bankAccountHolder.trim()) {
+    categoryMetadata.payoutMethod = form.payoutMethod
+  }
+  if (form.bankName.trim()) categoryMetadata.bankName = form.bankName.trim()
+  if (form.bankAccountNumber.trim()) {
+    categoryMetadata.bankAccountNumber = form.bankAccountNumber.trim()
+  }
+  if (form.bankAccountHolder.trim()) {
+    categoryMetadata.bankAccountHolder = form.bankAccountHolder.trim()
+  }
   if (form.categoryCode === 'STUDENT_SCHOLARSHIP') {
     categoryMetadata.educationLevel = form.scholarshipEducationLevel
     categoryMetadata.universityName =
@@ -362,7 +431,9 @@ function handleAction(submitNow: boolean) {
     region: form.region.trim(),
     fullAddress: form.fullAddress.trim(),
     requestedAmountIdr: Math.max(0, Number(form.requestedAmountIdr) || 0),
-    requestedQuantity: Math.max(1, Number(form.requestedQuantity) || 1),
+    requestedQuantity: showQuantityField.value
+      ? Math.max(1, Number(form.requestedQuantity) || 1)
+      : 1,
     targetBeneficiaries: Math.max(1, Number(form.targetBeneficiaries) || 1),
     beneficiaryGroup: form.beneficiaryGroup.trim(),
     categoryMetadata,
@@ -465,7 +536,7 @@ function handleAction(submitNow: boolean) {
             class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none disabled:bg-canvas disabled:text-ink-muted"
           >
             <option
-              v-for="code in CSR_CATEGORY_CODES"
+              v-for="code in APPLICANT_SUBMISSION_CATEGORIES"
               :key="code"
               :value="code"
             >
@@ -550,7 +621,10 @@ function handleAction(submitNow: boolean) {
         </div>
       </div>
 
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div
+        class="grid grid-cols-1 gap-4 sm:grid-cols-2"
+        :class="showQuantityField ? 'lg:grid-cols-4' : 'lg:grid-cols-3'"
+      >
         <div>
           <label for="sub-amount" class="mb-1.5 block text-sm font-medium text-ink">
             Estimasi anggaran (IDR)
@@ -575,7 +649,7 @@ function handleAction(submitNow: boolean) {
           </p>
         </div>
 
-        <div>
+        <div v-if="showQuantityField">
           <label for="sub-qty" class="mb-1.5 block text-sm font-medium text-ink">
             Jumlah ({{ selectedCategoryMeta.unitLabel }})
           </label>
@@ -715,6 +789,113 @@ function handleAction(submitNow: boolean) {
           placeholder="Ringkasan perbaikan yang telah dilengkapi"
           class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-brand focus:outline-none"
         >
+      </div>
+
+      <!-- Payout Destination: Bank Account or E-Wallet (Private UU PDP) -->
+      <div class="space-y-4 rounded-xl border border-border bg-canvas p-4 sm:p-5">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 class="font-display text-sm font-semibold text-navy-900">
+              Tujuan pencairan dana <span class="text-danger">*</span>
+            </h3>
+            <p class="mt-0.5 text-xs text-ink-muted">
+              Pilih metode penerimaan dana bila pengajuan disetujui. Data disimpan privat sesuai UU PDP dan tidak pernah tampil di laporan publik.
+            </p>
+          </div>
+
+          <div
+            class="inline-flex shrink-0 rounded-lg border border-border bg-surface p-1 text-xs font-medium"
+            role="radiogroup"
+            aria-label="Metode tujuan pencairan dana"
+          >
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="form.payoutMethod === 'BANK'"
+              :class="[
+                'rounded-md px-3 py-1.5 transition',
+                form.payoutMethod === 'BANK'
+                  ? 'bg-navy-900 text-white'
+                  : 'text-ink-muted hover:text-navy-900',
+              ]"
+              @click="form.payoutMethod = 'BANK'"
+            >
+              Rekening Bank
+            </button>
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="form.payoutMethod === 'EWALLET'"
+              :class="[
+                'rounded-md px-3 py-1.5 transition',
+                form.payoutMethod === 'EWALLET'
+                  ? 'bg-navy-900 text-white'
+                  : 'text-ink-muted hover:text-navy-900',
+              ]"
+              @click="form.payoutMethod = 'EWALLET'"
+            >
+              E-Wallet
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div>
+            <label for="sub-bank-name" class="mb-1.5 block text-sm font-medium text-ink">
+              {{ form.payoutMethod === 'EWALLET' ? 'Nama e-wallet' : 'Nama bank' }}
+              <span class="text-danger">*</span>
+            </label>
+            <input
+              id="sub-bank-name"
+              v-model="form.bankName"
+              type="text"
+              :placeholder="
+                form.payoutMethod === 'EWALLET'
+                  ? 'Masukkan nama e-wallet, misal: DANA / OVO / GoPay'
+                  : 'Masukkan nama bank, misal: BSI / BRI / Mandiri'
+              "
+              class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
+            >
+          </div>
+
+          <div>
+            <label for="sub-bank-number" class="mb-1.5 block text-sm font-medium text-ink">
+              {{ form.payoutMethod === 'EWALLET' ? 'Nomor e-wallet / HP' : 'Nomor rekening tujuan' }}
+              <span class="text-danger">*</span>
+            </label>
+            <input
+              id="sub-bank-number"
+              v-model="form.bankAccountNumber"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              :placeholder="
+                form.payoutMethod === 'EWALLET'
+                  ? 'Masukkan nomor e-wallet, misal: 081234567890'
+                  : 'Masukkan nomor rekening, misal: 7123456789'
+              "
+              class="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-ink placeholder:font-sans placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
+            >
+          </div>
+
+          <div>
+            <label for="sub-bank-holder" class="mb-1.5 block text-sm font-medium text-ink">
+              {{ form.payoutMethod === 'EWALLET' ? 'Nama pemilik akun e-wallet' : 'Nama pemilik rekening' }}
+              <span class="text-danger">*</span>
+            </label>
+            <input
+              id="sub-bank-holder"
+              v-model="form.bankAccountHolder"
+              type="text"
+              :placeholder="
+                form.payoutMethod === 'EWALLET'
+                  ? 'Masukkan nama terdaftar di akun e-wallet'
+                  : 'Masukkan nama sesuai buku tabungan'
+              "
+              class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-navy-800 focus:outline-none"
+            >
+          </div>
+        </div>
       </div>
 
       <!-- Document Dropzones -->

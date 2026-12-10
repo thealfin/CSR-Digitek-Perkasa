@@ -45,6 +45,7 @@ export default defineNuxtConfig({
             'Laporan resmi penyaluran 6 program CSR internal PT. Digital Teknologi Perkasa dan layanan pengajuan bantuan masyarakat bebas biaya.',
         },
         { name: 'theme-color', content: '#0D1630' },
+        { name: 'mobile-web-app-capable', content: 'yes' },
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
         { name: 'apple-mobile-web-app-title', content: 'CSR Digitek' },
         { property: 'og:type', content: 'website' },

@@ -28,6 +28,7 @@ import {
 import {
   APPLICANT_TYPE_LABELS,
   CSR_CATEGORIES,
+  QUANTITY_ENABLED_SUBMISSION_CATEGORIES,
   type CsrMediaAttachmentDto,
   type CsrSubmissionDto,
   type SubmissionStatus,
@@ -82,6 +83,38 @@ const signingId = ref<string | null>(null)
 const signedMap = ref<Record<string, SignedUrlResponse>>({})
 const activePreviewAttId = ref<string | null>(null)
 const signError = ref<string | null>(null)
+
+const copiedBankAccount = ref(false)
+const bankInfo = computed(() => {
+  const meta = submission.value?.categoryMetadata ?? {}
+  const payoutMethod = meta.payoutMethod === 'EWALLET' ? 'EWALLET' : 'BANK'
+  const bankName = typeof meta.bankName === 'string' ? meta.bankName.trim() : ''
+  const bankAccountNumber =
+    typeof meta.bankAccountNumber === 'string' ? meta.bankAccountNumber.trim() : ''
+  const bankAccountHolder =
+    typeof meta.bankAccountHolder === 'string' ? meta.bankAccountHolder.trim() : ''
+  if (!bankName && !bankAccountNumber && !bankAccountHolder) return null
+  return { payoutMethod, bankName, bankAccountNumber, bankAccountHolder }
+})
+
+const showSubmissionQuantity = computed(() =>
+  submission.value
+    ? QUANTITY_ENABLED_SUBMISSION_CATEGORIES.includes(submission.value.categoryCode)
+    : false,
+)
+
+async function copyBankAccountNumber() {
+  if (!bankInfo.value?.bankAccountNumber || typeof navigator === 'undefined') return
+  try {
+    await navigator.clipboard.writeText(bankInfo.value.bankAccountNumber)
+    copiedBankAccount.value = true
+    setTimeout(() => {
+      copiedBankAccount.value = false
+    }, 2000)
+  } catch {
+    // ignore clipboard restrictions
+  }
+}
 
 const attachmentKindLabels: Record<string, string> = {
   PROPOSAL: 'Proposal',
@@ -598,6 +631,57 @@ async function handleConvert() {
                       </dd>
                     </div>
                   </dl>
+
+                  <!-- Destination Payout Account (Bank or E-Wallet) -->
+                  <div
+                    v-if="bankInfo"
+                    class="mt-4 rounded-lg border border-navy-800/15 bg-navy-900/[0.03] p-3.5"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex items-center gap-2">
+                        <p class="text-xs font-semibold text-navy-900">
+                          Tujuan pencairan dana
+                        </p>
+                        <span class="rounded bg-navy-900/10 px-2 py-0.5 text-[11px] font-medium text-navy-900">
+                          {{ bankInfo.payoutMethod === 'EWALLET' ? 'E-Wallet' : 'Rekening Bank' }}
+                        </span>
+                      </div>
+                      <button
+                        v-if="bankInfo.bankAccountNumber"
+                        type="button"
+                        class="rounded-md border border-navy-800/20 bg-surface px-2.5 py-1 text-[11px] font-medium text-navy-900 hover:bg-navy-900 hover:text-white"
+                        @click="copyBankAccountNumber"
+                      >
+                        {{
+                          copiedBankAccount
+                            ? 'Tersalin'
+                            : bankInfo.payoutMethod === 'EWALLET'
+                              ? 'Salin nomor e-wallet'
+                              : 'Salin nomor rekening'
+                        }}
+                      </button>
+                    </div>
+                    <dl class="mt-2 grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+                      <div>
+                        <dt class="text-ink-subtle">
+                          {{ bankInfo.payoutMethod === 'EWALLET' ? 'Nama e-wallet' : 'Nama bank' }}
+                        </dt>
+                        <dd class="mt-0.5 font-medium text-ink">{{ bankInfo.bankName || '-' }}</dd>
+                      </div>
+                      <div>
+                        <dt class="text-ink-subtle">
+                          {{ bankInfo.payoutMethod === 'EWALLET' ? 'Nomor e-wallet' : 'Nomor rekening' }}
+                        </dt>
+                        <dd class="mt-0.5 font-mono font-semibold text-navy-900 tabular-nums">
+                          {{ bankInfo.bankAccountNumber || '-' }}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt class="text-ink-subtle">Atas nama</dt>
+                        <dd class="mt-0.5 font-medium text-ink">{{ bankInfo.bankAccountHolder || '-' }}</dd>
+                      </div>
+                    </dl>
+                  </div>
                 </section>
 
                 <!-- Proposal Details -->
@@ -607,7 +691,10 @@ async function handleConvert() {
                     {{ submission.background }}
                   </p>
 
-                  <dl class="mt-5 grid grid-cols-1 gap-4 border-y border-border py-4 sm:grid-cols-3">
+                  <dl
+                    class="mt-5 grid grid-cols-1 gap-4 border-y border-border py-4"
+                    :class="showSubmissionQuantity ? 'sm:grid-cols-3' : 'sm:grid-cols-2'"
+                  >
                     <div>
                       <dt class="text-xs text-ink-subtle">Estimasi dana</dt>
                       <dd class="mt-0.5 text-sm font-semibold text-ink tabular-nums">
@@ -620,7 +707,7 @@ async function handleConvert() {
                         {{ formatNumberID(submission.targetBeneficiaries) }} orang
                       </dd>
                     </div>
-                    <div>
+                    <div v-if="showSubmissionQuantity">
                       <dt class="text-xs text-ink-subtle">Kuantitas</dt>
                       <dd class="mt-0.5 text-sm font-semibold text-ink tabular-nums">
                         {{ formatNumberID(submission.requestedQuantity) }} {{ categoryMeta?.unitLabel }}

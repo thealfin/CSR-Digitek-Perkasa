@@ -143,6 +143,11 @@ export class SubmissionWorkflowService {
     }
 
     const data = parsed.data
+    if (data.categoryCode === 'MEAL_SCHEDULE') {
+      throw new ValidationError(
+        'Kategori Pembagian Nasi Kotak dikelola terjadwal langsung oleh Tim CSR dan tidak dibuka melalui formulir pengajuan.',
+      )
+    }
     const year = new Date().getFullYear()
     const seq = await this.applicantPort.getNextSubmissionSequence(year)
     const submissionCode = `CSR-${year}-${String(seq).padStart(4, '0')}`

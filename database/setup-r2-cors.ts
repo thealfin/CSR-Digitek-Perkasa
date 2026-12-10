@@ -20,11 +20,14 @@ async function setupR2Cors() {
     .map((o) => o.trim())
     .filter(Boolean)
 
+  const siteUrl = (process.env.NUXT_PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '')
   const allowedOrigins = Array.from(
     new Set([
       'http://localhost:3000',
       'http://127.0.0.1:3000',
+      'https://csr-digitekperkasa.vercel.app',
       'https://csr.digitalteknologiperkasa.com',
+      ...(siteUrl ? [siteUrl] : []),
       ...extraOrigins,
     ]),
   )
@@ -45,7 +48,7 @@ async function setupR2Cors() {
             ID: 'digitek-csr-direct-upload',
             AllowedOrigins: allowedOrigins,
             AllowedMethods: ['PUT', 'GET', 'HEAD'],
-            AllowedHeaders: ['Content-Type', 'Content-Length', 'x-amz-date', 'x-amz-content-sha256'],
+            AllowedHeaders: ['*'],
             ExposeHeaders: ['ETag', 'Content-Length', 'Content-Type'],
             MaxAgeSeconds: 3600,
           },
